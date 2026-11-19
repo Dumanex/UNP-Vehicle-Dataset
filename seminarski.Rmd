@@ -3,3 +3,58 @@ title: "seminarski"
 output: html_document
 ---
 
+Prvo cemo ucitati skup podataka:
+```{r}
+dataset <- read.csv(file.path("data/Car details v3.csv"), na.strings = c("", "NA"), stringsAsFactors = FALSE, check.names = FALSE)
+```
+
+Onda cemo ucitati potrebne biblioteke za rad:
+```{r}
+library(tidyverse)
+library(dplyr)
+library(mice)
+library(ggplot2)
+# library(plotly)
+# library(rio)
+# library(validate)
+# library(leaps)
+library(MASS)
+library(glmnet)
+# library(rpart)
+# library(randomForest)
+# library(caret)
+# library(ROCR)
+# library(pROC)
+# library(irr)
+```
+
+Funkcijom str cemo proveriti strukturu datih kolona. Mozemo videti da postoje 4 kolone numerickog tipa(int) i 9 kolona znakovnog tipa(chr).
+
+```{r}
+str(dataset)
+```
+Iskoristicemo funkciju dim() koja ce nam prikazati dimenzije naseg skupa. On sadrzi 8128 redova i 13 kolona:
+```{r}
+dim(dataset)
+```
+Opis kolona ovog skupa podataka:
+
+1. name - Puni nazivi automobila
+2. year - Godina proizvodnje automobila
+3. selling price - Ciljna promenljiva, iznos automobila izrazena u indijskim rupijama
+4. km_driven - Predjeni kilometri automobila
+5. fuel - Vrsta goriva koju automobil koristi
+6. seller_type - Vrsta prodavaca
+7. transmission - Tip menjaca ()
+8. owner - Redni broj vlasnika
+9. mileage -  Moguci broj predjenih kilometara po litru goriva
+10. engine - Zapremina motora izrazena u CC(centrimetrima kubnih)
+11. max_power - Maksimalna jacina automobila izrazena u "brake horsepower"
+12. torque - Obrtni moment automobila
+13. seats - Broj sedista automobila
+
+Prikazacemo koliko nedostajucih vrednosti u procentima ima svaka od kolona:
+```{r}
+(colMeans(is.na(dataset)))*100
+```
+
