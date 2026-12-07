@@ -1,60 +1,80 @@
 ---
-title: "seminarski"
-output: html_document
+title: "Predviđanje cene polovnih automobila"
+subtitle: Seminarski rad iz predmeta Uvod u nauku o podacima
+output:
+  word_document:
+    toc: false
+  pdf_document:
+    toc: true
+    number_sections: true
+    latex_engine: xelatex
 ---
 
-Prvo cemo ucitati skup podataka:
-```{r}
-dataset <- read.csv(file.path("data/Car details v3.csv"), na.strings = c("", "NA"), stringsAsFactors = FALSE, check.names = FALSE)
+```{r setup, include=FALSE}
+# Globalna podešavanja: poruke i upozorenja paketa ne prikazujemo u PDF-u
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
 ```
 
-Onda cemo ucitati potrebne biblioteke za rad:
+# Predstavljanje problema
+
+Cena polovnog automobila zavisi od mnogo faktora: starosti, pređenih kilometara, jačine motora, vrste goriva, broja prethodnih vlasnika i slično. Kupcu i prodavcu je korisno da unapred mogu da procene realnu cenu automobila.
+
+Naš cilj je da na osnovu karakteristika automobila **predvidimo njegovu prodajnu cenu** (kolona `selling_price`). Pošto je ciljna promenljiva neprekidna (iznos novca), u pitanju je **problem regresije**.
+
+Skup podataka se zove *Vehicle dataset* i preuzet je sa sajta Kaggle (https://www.kaggle.com/datasets/nehalbirla/vehicle-dataset-from-cardekho). Podaci su prikupljeni sa indijskog sajta za prodaju polovnih automobila CarDekho, pa su cene izražene u indijskim rupijama. Koristimo fajl `Car details v3.csv`, koji se nalazi u folderu `data`.
+
+# Učitavanje i opis podataka
+
+Prvo ćemo učitati potrebne biblioteke. Paket `tidyverse` u sebi već sadrži `dplyr` (rad sa tabelama) i `ggplot2` (grafici), pa njih ne učitavamo posebno. Ostale pakete ćemo učitavati u delovima rada u kojima su nam potrebni.
+
 ```{r}
 library(tidyverse)
-library(dplyr)
-library(mice)
-library(ggplot2)
-# library(plotly)
-# library(rio)
-# library(validate)
-# library(leaps)
-library(MASS)
-library(glmnet)
-# library(rpart)
-# library(randomForest)
-# library(caret)
-# library(ROCR)
-# library(pROC)
-# library(irr)
 ```
 
-Funkcijom str cemo proveriti strukturu datih kolona. Mozemo videti da postoje 4 kolone numerickog tipa(int) i 9 kolona znakovnog tipa(chr).
+Zatim učitavamo skup podataka. Prazna polja u fajlu odmah označavamo kao nedostajuće vrednosti (`NA`):
+
+```{r}
+dataset <- read.csv("data/Car details v3.csv", na.strings = c("", "NA"))
+```
+
+Funkcijom `dim()` proveravamo dimenzije skupa. On sadrži 8128 redova (automobila) i 13 kolona (obeležja):
+
+```{r}
+dim(dataset)
+```
+
+Funkcijom `str()` proveravamo tip svake kolone. Vidimo da su 4 kolone numeričke (`int`), a 9 kolona znakovne (`chr`). Kolone `mileage`, `engine` i `max_power` su znakovne iako sadrže brojeve, jer je uz broj zapisana i merna jedinica (npr. "1248 CC"). To ćemo ispraviti u delu o pripremi podataka.
 
 ```{r}
 str(dataset)
 ```
-Iskoristicemo funkciju dim() koja ce nam prikazati dimenzije naseg skupa. On sadrzi 8128 redova i 13 kolona:
-```{r}
-dim(dataset)
-```
+
 Opis kolona ovog skupa podataka:
 
-1. name - Puni nazivi automobila
-2. year - Godina proizvodnje automobila
-3. selling price - Ciljna promenljiva, iznos automobila izrazena u indijskim rupijama
-4. km_driven - Predjeni kilometri automobila
-5. fuel - Vrsta goriva koju automobil koristi
-6. seller_type - Vrsta prodavaca
-7. transmission - Tip menjaca ()
-8. owner - Redni broj vlasnika
-9. mileage -  Moguci broj predjenih kilometara po litru goriva
-10. engine - Zapremina motora izrazena u CC(centrimetrima kubnih)
-11. max_power - Maksimalna jacina automobila izrazena u "brake horsepower"
-12. torque - Obrtni moment automobila
-13. seats - Broj sedista automobila
+1. `name` - pun naziv automobila (marka i model)
+2. `year` - godina proizvodnje automobila (od 1983. do 2020.)
+3. `selling_price` - **ciljna promenljiva**, prodajna cena automobila u indijskim rupijama
+4. `km_driven` - broj pređenih kilometara
+5. `fuel` - vrsta goriva (Diesel, Petrol, CNG, LPG)
+6. `seller_type` - vrsta prodavca (Individual - fizičko lice, Dealer - prodavac automobila, Trustmark Dealer - sertifikovani prodavac)
+7. `transmission` - tip menjača (Manual - manuelni, Automatic - automatski)
+8. `owner` - koji je po redu vlasnik automobila (First, Second, Third, Fourth & Above Owner, Test Drive Car)
+9. `mileage` - potrošnja goriva, izražena kao broj kilometara koje automobil pređe sa jednim litrom goriva (kmpl), odnosno sa jednim kilogramom goriva za CNG i LPG (km/kg)
+10. `engine` - zapremina motora u kubnim centimetrima (CC)
+11. `max_power` - maksimalna snaga motora u konjskim snagama (bhp, *brake horsepower*)
+12. `torque` - obrtni moment motora
+13. `seats` - broj sedišta
 
-Prikazacemo koliko nedostajucih vrednosti u procentima ima svaka od kolona:
+Pogledaćemo prvih nekoliko redova da vidimo kako podaci izgledaju:
+
 ```{r}
-(colMeans(is.na(dataset)))*100
+head(dataset)
 ```
 
+Na kraju proveravamo koliki procenat vrednosti nedostaje u svakoj koloni:
+
+```{r}
+round(colMeans(is.na(dataset)) * 100, 2)
+```
+
+Nedostajuće vrednosti postoje samo u kolonama `mileage`, `engine`, `max_power`, `torque` i `seats`, i to u oko 2,7% redova. Njih ćemo rešiti u delu o pripremi podataka.
