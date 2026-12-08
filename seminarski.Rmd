@@ -159,9 +159,15 @@ summary(dataset$torque)
 Kolone `fuel`, `seller_type`, `transmission` i `owner` imaju mali broj mogućih vrednosti (kategorija). U R-u ih pretvaramo u tip `factor`, kako bi ih grafici, statistički testovi i modeli tretirali kao kategorije, a ne kao običan tekst:
 
 ```{r}
-dataset <- dataset %>%
-  mutate(across(c(fuel, seller_type, transmission, owner), as.factor))
+dataset$fuel         <- as.factor(dataset$fuel)
+dataset$seller_type  <- as.factor(dataset$seller_type)
+dataset$transmission <- as.factor(dataset$transmission)
+dataset$owner        <- factor(dataset$owner,
+                               levels = c("First Owner", "Second Owner", "Third Owner",
+                                          "Fourth & Above Owner", "Test Drive Car"))
 ```
+
+Funkcija `as.factor()` kategorije ređa po abecedi. Kod kolone `owner` kategorije imaju prirodan redosled (prvi, drugi, treći vlasnik...), pa ga zadajemo ručno argumentom `levels`. Tako će i tabele i grafici biti poređani logično.
 
 Pogledaćemo koliko automobila ima u svakoj kategoriji:
 
@@ -270,3 +276,187 @@ str(dataset)
 ```
 
 Posle pripreme skup ima 6718 automobila i 13 kolona, bez nedostajućih vrednosti i bez nelogičnih vrednosti. Sve tehničke kolone su numeričke, a kategoričke kolone su tipa `factor`.
+
+# Univarijantna analiza
+
+U univarijantnoj analizi posmatramo **svaku promenljivu posebno**: koje vrednosti uzima, oko koje vrednosti se grupiše, koliko su vrednosti raspršene i da li je raspodela simetrična. Za numeričke promenljive koristimo histogram, a za kategoričke stubičasti grafik (barplot). Zaključci iz ovog dela će nam pomoći da odlučimo koje nove promenljive treba napraviti i koje statističke testove možemo da koristimo.
+
+## Numeričke promenljive
+
+### Prodajna cena (selling_price)
+
+Počinjemo od ciljne promenljive, jer nju predviđamo:
+
+```{r}
+summary(dataset$selling_price)
+```
+
+```{r hist-cena, fig.height=3}
+ggplot(dataset, aes(x = selling_price)) +
+  geom_histogram(bins = 40, fill = "steelblue", color = "white") +
+  scale_x_continuous(labels = scales::comma) +
+  labs(x = "Prodajna cena (rupije)", y = "Broj automobila",
+       title = "Raspodela prodajne cene")
+```
+
+Histogram deli opseg cena na 40 jednakih intervala, a visina stubića pokazuje koliko automobila ima cenu u tom intervalu. Raspodela je izrazito **asimetrična udesno**: većina automobila je jeftina (92% košta manje od milion rupija), dok mali broj skupih automobila pravi dug „rep“ sve do 10 miliona. Zbog toga je prosečna cena (526.320) veća od medijane (420.000), jer skupi automobili „vuku“ prosek naviše.
+
+Da li cena ima normalnu raspodelu proveravamo **Shapiro-Wilk testom**. Nulta hipoteza testa je da podaci imaju normalnu raspodelu. Ako je p-vrednost manja od 0,05, odbacujemo nultu hipotezu. Funkcija `shapiro.test()` prima najviše 5000 vrednosti, pa test radimo na slučajnom uzorku od 5000 automobila. Funkcija `set.seed()` obezbeđuje da pri svakom pokretanju dobijemo isti uzorak.
+
+```{r}
+set.seed(123)
+shapiro.test(sample(dataset$selling_price, 5000))
+```
+
+P-vrednost je manja od 0,05, pa odbacujemo nultu hipotezu: **cena nema normalnu raspodelu**. Ovo ima dve posledice za dalji rad. Prvo, cenu ćemo transformisati logaritmom, kako bi njena raspodela postala simetričnija. Drugo, za poređenje cena između grupa koristićemo neparametarske testove (Wilcoxon, Kruskal-Wallis), koji ne pretpostavljaju normalnu raspodelu.
+
+### Godina proizvodnje (year)
+
+Godina je ceo broj sa malim brojem različitih vrednosti, pa umesto histograma koristimo stubičasti grafik, sa po jednim stubićem za svaku godinu:
+
+```{r bar-godina, fig.height=3}
+ggplot(dataset, aes(x = year)) +
+  geom_bar(fill = "steelblue") +
+  labs(x = "Godina proizvodnje", y = "Broj automobila",
+       title = "Broj automobila po godini proizvodnje")
+```
+
+Većina automobila je proizvedena između 2011. i 2017. godine (to je raspon od prvog do trećeg kvartila), a medijana je 2014. Starijih automobila ima sve manje što idemo unazad, dok automobila iz 2020. ima malo jer su podaci prikupljeni te godine. Raspodela je asimetrična ulevo: rep se pruža prema starijim godinama.
+
+### Pređeni kilometri (km_driven)
+
+```{r hist-km, fig.height=3}
+ggplot(dataset, aes(x = km_driven)) +
+  geom_histogram(bins = 40, fill = "steelblue", color = "white") +
+  scale_x_continuous(labels = scales::comma) +
+  labs(x = "Pređeni kilometri", y = "Broj automobila",
+       title = "Raspodela pređenih kilometara")
+```
+
+Posle uklanjanja nerealnih vrednosti, većina automobila ima između 38.000 i 100.000 pređenih kilometara, a medijana je oko 68.000 km. Raspodela je asimetrična udesno: postoji mali broj automobila sa veoma velikom kilometražom, do oko 577.000 km.
+
+### Potrošnja goriva (mileage)
+
+```{r hist-mileage, fig.height=3}
+ggplot(dataset, aes(x = mileage)) +
+  geom_histogram(bins = 40, fill = "steelblue", color = "white") +
+  labs(x = "Potrošnja (km po litru, odnosno kg goriva)", y = "Broj automobila",
+       title = "Raspodela potrošnje goriva")
+```
+
+Ovo je jedina tehnička promenljiva čija je raspodela približno simetrična. Vrednosti su grupisane oko 19 km po litru, a prosek (19,5) i medijana (19,4) su skoro jednaki. Vrednosti iznad 30 ima samo 8 automobila. Sedam od njih su mali automobili na CNG, kod kojih je potrošnja izražena u km/kg, a jedan je Volvo XC90 T8, hibridni automobil sa električnim motorom, pa je njegova potrošnja goriva realno vrlo mala.
+
+### Zapremina motora (engine)
+
+```{r hist-engine, fig.height=3}
+ggplot(dataset, aes(x = engine)) +
+  geom_histogram(bins = 40, fill = "steelblue", color = "white") +
+  labs(x = "Zapremina motora (CC)", y = "Broj automobila",
+       title = "Raspodela zapremine motora")
+```
+
+Histogram nema jedan glatki „brežuljak“, već nekoliko izraženih stubića. Razlog je to što proizvođači koriste mali broj standardnih motora, pa mnogo automobila ima potpuno istu zapreminu. Najčešće su 1248 CC i 1197 CC, koje se nalaze u popularnim malim automobilima. Većina motora je između 1000 i 1500 CC, a manji broj velikih motora (preko 2000 CC) pripada SUV vozilima i luksuznim automobilima.
+
+### Snaga motora (max_power)
+
+```{r hist-power, fig.height=3}
+ggplot(dataset, aes(x = max_power)) +
+  geom_histogram(bins = 40, fill = "steelblue", color = "white") +
+  labs(x = "Maksimalna snaga (bhp)", y = "Broj automobila",
+       title = "Raspodela snage motora")
+```
+
+Većina automobila ima između 67 i 100 konjskih snaga, a medijana je oko 82. Raspodela je asimetrična udesno, sa malim brojem veoma jakih automobila (do 400 bhp). Na osnovu domenskog znanja očekujemo da jači automobili budu skuplji. Ipak, histogram prikazuje samo jednu promenljivu i ne može da pokaže vezu sa cenom. Tu vezu ćemo proveriti u multivarijantnoj analizi, pomoću dijagrama rasejanja i korelacije.
+
+### Obrtni moment (torque)
+
+```{r hist-torque, fig.height=3}
+ggplot(dataset, aes(x = torque)) +
+  geom_histogram(bins = 40, fill = "steelblue", color = "white") +
+  labs(x = "Obrtni moment (Nm)", y = "Broj automobila",
+       title = "Raspodela obrtnog momenta")
+```
+
+Raspodela je asimetrična udesno i ima dva vrha. Prvi, širi vrh je između 70 i 150 Nm, a drugi, veoma izražen vrh je na 200 Nm. Razlog je vrsta goriva: dizel motori imaju veći obrtni moment od benzinskih (medijana 200 Nm kod dizela, a 109 Nm kod benzina), a mnogo popularnih dizel automobila ima tačno 200 Nm.
+
+### Broj sedišta (seats)
+
+```{r bar-sedista, fig.height=3}
+ggplot(dataset, aes(x = factor(seats))) +
+  geom_bar(fill = "steelblue") +
+  labs(x = "Broj sedišta", y = "Broj automobila",
+       title = "Broj automobila prema broju sedišta")
+```
+
+Broj sedišta pretvaramo u kategoriju funkcijom `factor()` samo za ovaj grafik, kako bi svaki broj sedišta imao svoj stubić. Ogromna većina automobila ima 5 sedišta (oko 78%), a sledeći po učestalosti su automobili sa 7 sedišta (oko 14%), što su uglavnom SUV i porodična vozila. Ostale vrednosti (2, 4, 6, 8, 9, 10 i 14 sedišta) su retke.
+
+## Kategoričke promenljive
+
+Za svaku kategoričku promenljivu prikazujemo procenat automobila u svakoj kategoriji. Funkcija `table()` broji automobile po kategorijama, `prop.table()` te brojeve pretvara u udele, a množenjem sa 100 dobijamo procente.
+
+### Vrsta goriva (fuel)
+
+```{r}
+round(prop.table(table(dataset$fuel)) * 100, 1)
+```
+
+```{r bar-gorivo, fig.height=2.5}
+ggplot(dataset, aes(x = fuel)) +
+  geom_bar(fill = "steelblue") +
+  labs(x = "Vrsta goriva", y = "Broj automobila",
+       title = "Broj automobila prema vrsti goriva")
+```
+
+Dizel (54,5%) i benzin (44,3%) čine skoro sve automobile, dok su CNG i LPG zajedno zastupljeni sa nešto više od 1%. Zbog toga će poređenja za CNG i LPG biti manje pouzdana, jer se zasnivaju na malom broju automobila.
+
+### Vrsta prodavca (seller_type)
+
+```{r}
+round(prop.table(table(dataset$seller_type)) * 100, 1)
+```
+
+```{r bar-prodavac, fig.height=2.5}
+ggplot(dataset, aes(x = seller_type)) +
+  geom_bar(fill = "steelblue") +
+  labs(x = "Vrsta prodavca", y = "Broj automobila",
+       title = "Broj automobila prema vrsti prodavca")
+```
+
+Skoro 90% automobila prodaju fizička lica. Prodavci automobila (Dealer) čine oko 10%, a sertifikovanih prodavaca (Trustmark Dealer) ima samo 0,4%.
+
+### Tip menjača (transmission)
+
+```{r}
+round(prop.table(table(dataset$transmission)) * 100, 1)
+```
+
+```{r bar-menjac, fig.height=2.5}
+ggplot(dataset, aes(x = transmission)) +
+  geom_bar(fill = "steelblue") +
+  labs(x = "Tip menjača", y = "Broj automobila",
+       title = "Broj automobila prema tipu menjača")
+```
+
+Čak 91,4% automobila ima manuelni menjač. Automatski menjač ima samo 8,6% automobila. Pošto su automatski menjači češći kod skupljih automobila, očekujemo da će ova promenljiva biti povezana sa cenom.
+
+### Redni broj vlasnika (owner)
+
+```{r}
+round(prop.table(table(dataset$owner)) * 100, 1)
+```
+
+```{r bar-vlasnik, fig.height=2.5}
+ggplot(dataset, aes(x = owner)) +
+  geom_bar(fill = "steelblue") +
+  labs(x = "Vlasnik", y = "Broj automobila",
+       title = "Broj automobila prema rednom broju vlasnika") +
+  theme(axis.text.x = element_text(angle = 20, hjust = 1))
+```
+
+Najviše automobila prodaje prvi vlasnik (62,2%), zatim drugi (28,1%), dok su treći i četvrti ili kasniji vlasnik ređi. Kategorija „Test Drive Car“ ima samo 5 automobila (0,1%), što je premalo da bi se iz nje izvlačili pouzdani zaključci.
+
+## Zaključak univarijantne analize
+
+- Ciljna promenljiva `selling_price` nema normalnu raspodelu i jako je asimetrična udesno. Zato ćemo je transformisati logaritmom, a za poređenje grupa koristiti neparametarske testove.
+- Većina numeričkih promenljivih (`km_driven`, `max_power`, `torque`, `engine`) je takođe asimetrična udesno. Približno simetrična je samo potrošnja goriva (`mileage`).
+- Kod kategoričkih promenljivih postoje kategorije sa veoma malo automobila: CNG i LPG, Trustmark Dealer i Test Drive Car. O njima ćemo voditi računa u nastavku.
