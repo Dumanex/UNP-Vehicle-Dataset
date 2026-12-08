@@ -78,3 +78,195 @@ round(colMeans(is.na(dataset)) * 100, 2)
 ```
 
 Nedostajuće vrednosti postoje samo u kolonama `mileage`, `engine`, `max_power`, `torque` i `seats`, i to u oko 2,7% redova. Njih ćemo rešiti u delu o pripremi podataka.
+
+# Priprema podataka
+
+Pre analize i pravljenja modela podatke moramo da sredimo: da uklonimo ponovljene redove, pretvorimo tekstualne kolone u brojeve, pronađemo nelogične vrednosti i rešimo nedostajuće vrednosti. Model je dobar onoliko koliko su dobri podaci na kojima uči.
+
+## Duplikati
+
+Proveravamo da li u skupu postoje potpuno isti redovi, odnosno isti oglas unet više puta:
+
+```{r}
+sum(duplicated(dataset))
+```
+
+Čak 1202 reda su duplikati. Njih uklanjamo funkcijom `distinct()`, koja zadržava samo jedno pojavljivanje svakog reda. Da ih ostavimo, isti automobil bi kasnije mogao da završi i u skupu za trening i u skupu za testiranje, pa bi model na testu izgledao bolje nego što zaista jeste.
+
+```{r}
+dataset <- distinct(dataset)
+nrow(dataset)
+```
+
+Posle uklanjanja duplikata ostaje 6926 automobila.
+
+## Pretvaranje tekstualnih kolona u brojeve
+
+Kolone `mileage`, `engine` i `max_power` sadrže broj i mernu jedinicu ("23.4 kmpl", "1248 CC", "74 bhp"). Funkcija `parse_number()` iz paketa `readr` (deo `tidyverse`-a) izdvaja samo broj iz teksta:
+
+```{r}
+dataset <- dataset %>%
+  mutate(mileage   = parse_number(mileage),
+         engine    = parse_number(engine),
+         max_power = parse_number(max_power))
+```
+
+Jedna vrednost u koloni `max_power` sadržala je samo jedinicu " bhp" bez broja, pa je pretvorena u `NA`. Napomena: kod automobila na CNG i LPG `mileage` je izražen u km/kg, a kod ostalih u km/l. Takvih automobila ima malo, a razliku već nosi kolona `fuel`, pa ih ostavljamo u skupu.
+
+## Sređivanje kolone torque
+
+Kolona `torque` (obrtni moment) zapisana je na mnogo različitih načina. Pogledaćemo nekoliko primera:
+
+```{r}
+head(unique(dataset$torque), 10)
+```
+
+Vidimo dva problema:
+
+1. **Različite merne jedinice.** Većina vrednosti je u njutn-metrima (Nm), ali je deo zapisan u kilogram-metrima (kgm). Za preračunavanje koristimo vezu 1 kgm = 9,8 Nm.
+2. **Pored obrtnog momenta zapisan je i broj obrtaja motora** (npr. "@ 2000rpm"), nekad kao jedan broj, a nekad kao interval. Za nas je bitna samo vrednost obrtnog momenta, pa broj obrtaja odbacujemo.
+
+Obrtni moment je uvek **prvi broj** u tekstu, pa ga izdvajamo funkcijom `parse_number()`. Zatim proveravamo jedinicu: ako tekst sadrži "kgm", a ne sadrži "nm", vrednost množimo sa 9,8. Tekst prvo pretvaramo u mala slova funkcijom `tolower()`, jer je jedinica nekad zapisana kao "kgm", a nekad kao "KGM".
+
+Pre pisanja koda pregledali smo sve vrednosti zapisane u kgm. Sve ispravne vrednosti su između 4,8 i 53 kgm, ali se pojavljuje i nekoliko vrednosti od 110 do 190 sa oznakom kgm. Toliki obrtni moment u kgm (preko 1000 Nm) nema nijedan putnički automobil, dok je u Nm sasvim uobičajen. Zato zaključujemo da su te vrednosti već u Nm, a da je oznaka jedinice pogrešno uneta. Preračunavamo samo vrednosti manje od 100.
+
+```{r}
+tekst <- tolower(dataset$torque)
+vrednost <- parse_number(tekst)
+
+u_kgm <- grepl("kgm", tekst) & !grepl("nm", tekst) & vrednost < 100
+vrednost[u_kgm] <- vrednost[u_kgm] * 9.8
+
+sum(u_kgm, na.rm = TRUE)
+```
+
+Ukupno je 459 vrednosti preračunato iz kgm u Nm. Pogledaćemo na nekoliko primera kako izgleda originalni tekst i dobijena vrednost:
+
+```{r}
+primeri <- data.frame(original = dataset$torque, Nm = vrednost)
+primeri[c(1, 2, 3, 4, 33), ]
+```
+
+Na kraju originalni tekst menjamo dobijenim brojevima, pa kolona `torque` sada sadrži samo obrtni moment u Nm:
+
+```{r}
+dataset$torque <- vrednost
+summary(dataset$torque)
+```
+
+## Kategoričke promenljive
+
+Kolone `fuel`, `seller_type`, `transmission` i `owner` imaju mali broj mogućih vrednosti (kategorija). U R-u ih pretvaramo u tip `factor`, kako bi ih grafici, statistički testovi i modeli tretirali kao kategorije, a ne kao običan tekst:
+
+```{r}
+dataset <- dataset %>%
+  mutate(across(c(fuel, seller_type, transmission, owner), as.factor))
+```
+
+Pogledaćemo koliko automobila ima u svakoj kategoriji:
+
+```{r}
+summary(dataset[, c("fuel", "seller_type", "transmission", "owner")])
+```
+
+Većina automobila koristi dizel ili benzin, ima manuelni menjač i prodaje ih fizičko lice. Kategorija "Test Drive Car" (automobil za probnu vožnju) ima samo nekoliko automobila, o čemu ćemo voditi računa u analizi.
+
+## Netipične i nelogične vrednosti
+
+Funkcijom `summary()` za svaku numeričku kolonu dobijamo minimum, kvartile, medijanu, srednju vrednost i maksimum. Na osnovu toga tražimo vrednosti koje nemaju smisla:
+
+```{r}
+summary(dataset[, c("year", "selling_price", "km_driven", "mileage",
+                    "engine", "max_power", "torque", "seats")])
+```
+
+Uočavamo sledeće probleme:
+
+- `mileage` ima minimum 0. Automobil ne može da pređe 0 km sa litrom goriva, pa je ovo greška pri unosu.
+- `max_power` ima minimum 0. Motor ne može imati snagu od 0 konjskih snaga.
+- `km_driven` ima maksimum veći od dva miliona kilometara, što je nerealno za putnički automobil.
+
+Ostale kolone imaju realne vrednosti. Na primer, obrtni moment (`torque`) posle preračunavanja je između 47 i 789 Nm, što odgovara rasponu od malih gradskih automobila do velikih dizel SUV vozila.
+
+Raspodelu pređenih kilometara najbolje vidimo na boxplot grafiku:
+
+```{r boxplot-km, fig.height=2.5}
+ggplot(dataset, aes(x = km_driven)) +
+  geom_boxplot() +
+  labs(x = "Pređeni kilometri", title = "Raspodela pređenih kilometara") +
+  theme(axis.text.y = element_blank(), axis.ticks.y = element_blank())
+```
+
+Pravougaonik (kutija) obuhvata srednjih 50% automobila, a linija u njemu je medijana. Tačke desno od kutije su vrednosti koje znatno odstupaju od ostalih. Većina automobila je prešla manje od 200.000 km, dok su dve tačke krajnje desno (preko milion km) izrazito udaljene od svih ostalih. One su najverovatnije greške pri unosu.
+
+Nelogične vrednosti ne brišemo zajedno sa celim redom, jer su ostale kolone tog automobila ispravne. Umesto toga ih menjamo u `NA`, pa ćemo ih u sledećem koraku popuniti zajedno sa ostalim nedostajućim vrednostima:
+
+```{r}
+dataset$mileage[dataset$mileage == 0] <- NA
+dataset$max_power[dataset$max_power == 0] <- NA
+dataset$km_driven[dataset$km_driven > 1000000] <- NA
+```
+
+Kod ciljne promenljive `selling_price` takođe postoje veoma visoke vrednosti (do 10 miliona rupija). Pogledaćemo koji su to automobili:
+
+```{r}
+dataset %>%
+  arrange(desc(selling_price)) %>%
+  select(name, year, selling_price) %>%
+  head(5)
+```
+
+U pitanju su novi luksuzni automobili, pa su ove cene realne i **ne uklanjamo ih**. Zbog velike razlike između najjeftinijih i najskupljih automobila, cenu ćemo kasnije transformisati logaritmom.
+
+## Nedostajuće vrednosti
+
+Ponovo proveravamo broj nedostajućih vrednosti po koloni, sada posle pretvaranja nelogičnih vrednosti u `NA`:
+
+```{r}
+colSums(is.na(dataset))
+```
+
+Proverićemo da li vrednosti nedostaju u istim redovima, tj. koliko automobila nema nijedan tehnički podatak (ni potrošnju, ni motor, ni snagu, ni obrtni moment, ni broj sedišta):
+
+```{r}
+bez_tehnickih <- is.na(dataset$mileage) & is.na(dataset$engine) &
+                 is.na(dataset$max_power) & is.na(dataset$torque) &
+                 is.na(dataset$seats)
+sum(bez_tehnickih)
+```
+
+Postoje dve vrste nedostajućih vrednosti:
+
+1. **Automobili bez ijednog tehničkog podatka.** Kod njih nedostaju sve tehničke karakteristike odjednom. Da ih popunimo, praktično bismo izmislili ceo tehnički profil automobila. Pošto ih je manje od 3%, ove redove **uklanjamo**.
+2. **Pojedinačne nedostajuće vrednosti.** To su uglavnom nelogične vrednosti koje smo malopre pretvorili u `NA`. Ostali podaci o tim automobilima postoje, pa ove vrednosti **popunjavamo (imputiramo)**.
+
+```{r}
+dataset <- dataset[!bez_tehnickih, ]
+nrow(dataset)
+colSums(is.na(dataset))
+```
+
+Posle uklanjanja ovih redova ostalo je samo 19 pojedinačnih nedostajućih vrednosti: 15 u koloni `mileage`, 1 u koloni `max_power`, 2 u koloni `km_driven` i 1 u koloni `torque`. Popunjavamo ih **medijanom**. Medijana je vrednost na sredini kada se podaci poređaju po veličini, pa na nju, za razliku od proseka, ne utiču ekstremne vrednosti.
+
+Za kolone `mileage`, `max_power` i `km_driven` medijanu računamo posebno za svaku vrstu goriva. Potrošnja dizel i benzinskih automobila se razlikuje, a kod CNG i LPG automobila je čak izražena u drugoj mernoj jedinici. Jedinu nedostajuću vrednost u koloni `torque` popunjavamo medijanom cele kolone, bez korišćenja drugih kolona. Pošto popunjavamo samo 19 od preko 6700 vrednosti po koloni, ovaj izbor praktično ne utiče na kasniju analizu.
+
+```{r}
+dataset <- dataset %>%
+  group_by(fuel) %>%
+  mutate(mileage   = ifelse(is.na(mileage),   median(mileage,   na.rm = TRUE), mileage),
+         max_power = ifelse(is.na(max_power), median(max_power, na.rm = TRUE), max_power),
+         km_driven = ifelse(is.na(km_driven), median(km_driven, na.rm = TRUE), km_driven)) %>%
+  ungroup() %>%
+  as.data.frame()
+
+dataset$torque[is.na(dataset$torque)] <- median(dataset$torque, na.rm = TRUE)
+```
+
+Na kraju proveravamo da više nema nedostajućih vrednosti i kako izgleda sređen skup podataka:
+
+```{r}
+sum(is.na(dataset))
+str(dataset)
+```
+
+Posle pripreme skup ima 6718 automobila i 13 kolona, bez nedostajućih vrednosti i bez nelogičnih vrednosti. Sve tehničke kolone su numeričke, a kategoričke kolone su tipa `factor`.
