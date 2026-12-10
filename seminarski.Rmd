@@ -640,3 +640,223 @@ Predviđenu vrednost logaritma cene lako vraćamo u rupije funkcijom `exp()`.
 - Napravili smo pet novih promenljivih: `starost`, `km_po_godini`, `brand`, `model` i `log_price`.
 - Retke kategorije promenljivih `owner`, `seller_type` i `fuel` spojili smo sa najsličnijim kategorijama.
 - Kolone `name`, `year` i `selling_price` su sada zamenjene novim promenljivima. Njih ćemo izbaciti u poglavlju o selekciji promenljivih.
+
+# Multivarijantna analiza i statistički testovi
+
+U multivarijantnoj analizi posmatramo **odnose između promenljivih**, pre svega odnos svake promenljive sa ciljnom promenljivom `log_price`. Pored grafika, svaku pretpostavljenu vezu proveravamo statističkim testom, sa pragom značajnosti $\alpha = 0,05$: ako je p-vrednost manja od 0,05, odbacujemo nultu hipotezu.
+
+Pošto ni cena ni većina numeričkih promenljivih nemaju normalnu raspodelu, koristimo **neparametarske testove**, koji rade sa rangovima umesto sa samim vrednostima:
+
+- **Spearmanova korelacija** za vezu dve numeričke promenljive,
+- **Wilcoxonov test** za poređenje cene između dve grupe,
+- **Kruskal-Wallisov test** za poređenje cene između tri i više grupa,
+- **hi-kvadrat test** za vezu dve kategorijske promenljive.
+
+## Numeričke promenljive i cena
+
+### Korelaciona matrica
+
+Spearmanov koeficijent korelacije koristimo jer ispitujemo povezanost izmedju numeričkih promenljivih, $\rho$ uzima vrednosti od -1 do 1. Vrednosti blizu 1 znače jaku pozitivnu vezu (kada jedna promenljiva raste, raste i druga), vrednosti blizu -1 jaku negativnu vezu, a vrednosti blizu 0 da monotone veze nema. Korelacije između svih numeričkih promenljivih prikazujemo toplotnom mapom.
+
+```{r}
+numericke <- dataset[, c("log_price", "starost", "km_driven", "km_po_godini",
+                         "mileage", "engine", "max_power", "torque", "seats")]
+kor <- round(cor(numericke, method = "spearman"), 2)
+```
+
+```{r kor-matrica, fig.height=5}
+kor_tabela <- as.data.frame(as.table(kor))
+
+ggplot(kor_tabela, aes(x = Var1, y = Var2, fill = Freq)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = Freq), size = 3) +
+  scale_fill_gradient2(low = "steelblue", mid = "white", high = "firebrick",
+                       limits = c(-1, 1)) +
+  labs(x = "", y = "", fill = "rho", title = "Spearmanova korelaciona matrica") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+Funkcija `as.table` pretvara matricu korelacija u tabelu sa tri kolone (prva promenljiva, druga promenljiva i korelacija). Crvena boja označava pozitivnu, a plava negativnu korelaciju.
+
+Sa cenom su najjače povezane starost ($\rho = -0,69$), snaga motora (0,63) i obrtni moment (0,62). Stariji automobili su jeftiniji, a automobili sa jačim motorom skuplji. Zapremina motora (0,48), broj sedišta (0,32) i pređeni kilometri (-0,28) imaju umerenu vezu, dok potrošnja goriva skoro da nije povezana sa cenom (0,02).
+
+Matrica pokazuje i jake veze između samih tehničkih karakteristika: zapremina motora i obrtni moment (0,84), snaga i obrtni moment (0,80), zapremina i snaga (0,73). Ove tri promenljive opisuju jačinu motora i nose sličnu informaciju (multikolinearnost), o čemu ćemo voditi računa u selekciji promenljivih. Takođe, pređeni kilometri su povezani sa starošću (0,58), što je očekivano.
+
+### Testiranje korelacija sa cenom
+
+Za svaku numeričku promenljivu testiramo hipoteze:
+
+- **H0:** ne postoji korelacija između promenljive i cene ($\rho = 0$),
+- **H1:** postoji korelacija ($\rho \neq 0$).
+
+```{r}
+cor.test(dataset$starost, dataset$log_price, method = "spearman", exact = FALSE)
+cor.test(dataset$km_driven, dataset$log_price, method = "spearman", exact = FALSE)
+cor.test(dataset$km_po_godini, dataset$log_price, method = "spearman", exact = FALSE)
+cor.test(dataset$mileage, dataset$log_price, method = "spearman", exact = FALSE)
+cor.test(dataset$engine, dataset$log_price, method = "spearman", exact = FALSE)
+cor.test(dataset$max_power, dataset$log_price, method = "spearman", exact = FALSE)
+cor.test(dataset$torque, dataset$log_price, method = "spearman", exact = FALSE)
+cor.test(dataset$seats, dataset$log_price, method = "spearman", exact = FALSE)
+```
+
+U ispisu svakog testa `rho` je koeficijent korelacije, a `p-value` p-vrednost. Argument `exact = FALSE` znači da se p-vrednost računa približno, jer tačan račun nije moguć kada u podacima postoje iste vrednosti. Rezultate sumiramo u tabeli:
+
+| Promenljiva | $\rho$ | p-vrednost |
+|---|---|---|
+| starost | -0,690 | < 2,2e-16 |
+| km_driven | -0,282 | < 2,2e-16 |
+| km_po_godini | 0,261 | < 2,2e-16 |
+| mileage | 0,025 | 0,041 |
+| engine | 0,482 | < 2,2e-16 |
+| max_power | 0,635 | < 2,2e-16 |
+| torque | 0,616 | < 2,2e-16 |
+| seats | 0,319 | < 2,2e-16 |
+
+Za sve promenljive p-vrednost je manja od 0,05, pa odbacujemo H0: sve su statistički značajno povezane sa cenom. Ipak, značajnost ne znači da je veza jaka. Kod potrošnje goriva p = 0,041, ali je $\rho = 0,025$, što je zanemarljivo slaba veza. Na uzorku od skoro 7000 automobila test proglašava značajnom i veoma slabu vezu, pa uvek gledamo i jačinu korelacije.
+
+Zanimljivo je da `km_po_godini` ima **pozitivnu** korelaciju sa cenom (0,26), iako smo očekivali negativnu. Matrica korelacija objašnjava zašto: `km_po_godini` je povezan sa obrtnim momentom (0,40) i zapreminom motora (0,34), odnosno više se voze dizel automobili sa jačim motorima, koji su ujedno i skuplji. Ovo je primer da korelacija dve promenljive ne mora da znači direktnu uzročnu vezu.
+
+### Grafici odnosa sa cenom
+
+Odnos cene sa najvažnijim numeričkim promenljivama prikazujemo dijagramima rasejanja. Svaka tačka je jedan automobil, a crvena linija je prava koja najbolje opisuje odnos.
+
+```{r scatter-starost, fig.height=3}
+ggplot(dataset, aes(x = starost, y = log_price)) +
+  geom_point(alpha = 0.2, color = "steelblue") +
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  labs(x = "Starost (godine)", y = "Logaritam cene",
+       title = "Odnos starosti i cene")
+```
+
+Sa starošću cena jasno opada, i to približno linearno na logaritamskoj skali. To znači da svaka godina starosti smanjuje cenu za približno isti procenat, što potvrđuje opravdanost logaritmovanja cene. Za svaku starost postoji veliko rasipanje cena, jer cena zavisi i od marke, motora i ostalih karakteristika.
+
+```{r scatter-snaga, fig.height=3}
+ggplot(dataset, aes(x = max_power, y = log_price)) +
+  geom_point(alpha = 0.2, color = "steelblue") +
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  labs(x = "Snaga motora (bhp)", y = "Logaritam cene",
+       title = "Odnos snage motora i cene")
+```
+
+Automobili sa jačim motorom su skuplji. Veza je jaka za slabije i srednje jake automobile (do oko 150 bhp), gde je većina podataka. Kod najjačih automobila tačke se nalaze ispod prave, pa veza nije savršeno linearna.
+
+```{r scatter-km, fig.height=3}
+ggplot(dataset, aes(x = km_driven, y = log_price)) +
+  geom_point(alpha = 0.2, color = "steelblue") +
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  scale_x_continuous(labels = scales::comma) +
+  labs(x = "Pređeni kilometri", y = "Logaritam cene",
+       title = "Odnos pređenih kilometara i cene")
+```
+
+Sa većom kilometražom cena blago opada, ali je rasipanje veliko, što odgovara slabijoj korelaciji (-0,28). Deo ove veze dolazi od starosti, jer stariji automobili imaju i više pređenih kilometara.
+
+## Kategorijske promenljive i cena
+
+Za svaku kategorijsku promenljivu crtamo boxplot cene po kategorijama i testiramo da li se cena razlikuje između kategorija:
+
+- **H0:** raspodela cene je ista u svim kategorijama,
+- **H1:** cena se razlikuje bar između dve kategorije.
+
+### Tip menjača
+
+```{r box-menjac, fig.height=2.5}
+ggplot(dataset, aes(x = transmission, y = log_price)) +
+  geom_boxplot(fill = "steelblue") +
+  labs(x = "Tip menjača", y = "Logaritam cene", title = "Cena prema tipu menjača")
+```
+
+```{r}
+tapply(dataset$selling_price, dataset$transmission, median)
+wilcox.test(log_price ~ transmission, data = dataset)
+```
+
+Automobili sa automatskim menjačem su znatno skuplji: medijana cene je 850.000, a kod manuelnih 400.000. Wilcoxonov test daje p < 0,05, pa odbacujemo H0: tip menjača je značajno povezan sa cenom. Funkcija `tapply` računa medijanu cene posebno za svaku grupu.
+
+### Vrsta prodavca
+
+```{r box-prodavac, fig.height=2.5}
+ggplot(dataset, aes(x = seller_type, y = log_price)) +
+  geom_boxplot(fill = "steelblue") +
+  labs(x = "Vrsta prodavca", y = "Logaritam cene", title = "Cena prema vrsti prodavca")
+```
+
+```{r}
+tapply(dataset$selling_price, dataset$seller_type, median)
+wilcox.test(log_price ~ seller_type, data = dataset)
+```
+
+Automobili koje prodaju prodavci automobila (Dealer) su skuplji od onih koje prodaju fizička lica (medijana 625.000 prema 400.000), a razlika je statistički značajna (p < 0,05).
+
+### Vrsta goriva
+
+```{r box-gorivo, fig.height=2.5}
+ggplot(dataset, aes(x = fuel, y = log_price)) +
+  geom_boxplot(fill = "steelblue") +
+  labs(x = "Vrsta goriva", y = "Logaritam cene", title = "Cena prema vrsti goriva")
+```
+
+```{r}
+tapply(dataset$selling_price, dataset$fuel, median)
+kruskal.test(log_price ~ fuel, data = dataset)
+```
+
+Dizel automobili su najskuplji (medijana 525.000), zatim benzinci (320.000), a najjeftiniji su automobili na gas (275.000). Kruskal-Wallisov test daje p < 0,05, pa se cena značajno razlikuje prema vrsti goriva.
+
+### Redni broj vlasnika
+
+```{r box-vlasnik, fig.height=2.5}
+ggplot(dataset, aes(x = owner, y = log_price)) +
+  geom_boxplot(fill = "steelblue") +
+  labs(x = "Vlasnik", y = "Logaritam cene", title = "Cena prema rednom broju vlasnika") +
+  theme(axis.text.x = element_text(angle = 20, hjust = 1))
+```
+
+```{r}
+tapply(dataset$selling_price, dataset$owner, median)
+kruskal.test(log_price ~ owner, data = dataset)
+tapply(dataset$starost, dataset$owner, median)
+```
+
+Što je automobil imao više vlasnika, to je jeftiniji: medijana cene opada od 503.000 kod prvog vlasnika do 185.000 kod četvrtog i kasnijeg vlasnika. Razlika je statistički značajna (p < 0,05). Međutim, poslednji red pokazuje da su automobili sa više vlasnika i znatno stariji (medijana starosti 4 godine kod prvog i 11 godina kod četvrtog vlasnika). Deo razlike u ceni zato potiče od starosti, a ne samo od broja vlasnika. Koliki je stvarni uticaj svake promenljive, kada se ostale drže pod kontrolom, pokazaće modeli.
+
+### Marka automobila
+
+```{r box-marka, fig.height=5}
+redosled <- names(sort(tapply(dataset$log_price, dataset$brand, median)))
+
+ggplot(dataset, aes(x = factor(brand, levels = redosled), y = log_price)) +
+  geom_boxplot(fill = "steelblue") +
+  coord_flip() +
+  labs(x = "Marka", y = "Logaritam cene", title = "Cena prema marki automobila")
+```
+
+```{r}
+kruskal.test(log_price ~ brand, data = dataset)
+```
+
+Marke su poređane po medijani cene, isto kao na grafiku broja automobila po marki, samo što sada umesto broja automobila sortiramo medijane dobijene funkcijom `tapply`. Na vrhu su luksuzne marke (BMW, Audi, Mercedes-Benz i ostale luksuzne), čije su cene i nekoliko puta veće od cena najjeftinijih marki (Chevrolet, Tata). Kruskal-Wallisov test potvrđuje da se cena značajno razlikuje između marki (p < 0,05), pa je izdvajanje marke iz naziva bilo opravdano.
+
+## Veza između kategorijskih promenljivih
+
+Hi-kvadrat testom proveravamo da li su dve kategorijske promenljive međusobno povezane. Kao primer posmatramo vrstu prodavca i tip menjača:
+
+- **H0:** vrsta prodavca i tip menjača su nezavisni,
+- **H1:** vrsta prodavca i tip menjača su povezani.
+
+```{r}
+tabela <- table(dataset$seller_type, dataset$transmission)
+tabela
+round(prop.table(tabela, 1) * 100, 1)
+chisq.test(tabela)
+```
+
+Tabela kontingencije prikazuje broj automobila za svaku kombinaciju kategorija, a `prop.table(tabela, 1)` procente u okviru svakog reda. Kod prodavaca automobila 26,1% automobila ima automatski menjač, a kod fizičkih lica samo 6,5%. Hi-kvadrat test daje p < 0,05, pa odbacujemo H0, odnosno donosimo zaključak da su vrsta prodavca i tip menjača povezani. Prodavci automobila češće prodaju novije i skuplje automobile, koji češće imaju automatski menjač.
+
+## Zaključak multivarijantne analize
+
+- Sa cenom su najjače povezani starost (negativno), snaga motora i obrtni moment (pozitivno). Potrošnja goriva skoro da nije povezana sa cenom.
+- Sve kategorijske promenljive su statistički značajno povezane sa cenom. Najveće razlike su prema marki i tipu menjača.
+- Zapremina motora, snaga i obrtni moment su međusobno jako korelisani, pa nose sličnu informaciju. O tome ćemo voditi računa u selekciji promenljivih.
+- Neke veze su delimično posledica drugih promenljivih (broj vlasnika i starost, `km_po_godini` i jačina motora). Zato je potrebno posmatrati sve promenljive zajedno, što radimo u modelima.
