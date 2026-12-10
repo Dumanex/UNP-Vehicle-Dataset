@@ -154,7 +154,7 @@ dataset$torque <- vrednost
 summary(dataset$torque)
 ```
 
-## Kategoričke promenljive
+## Kategorijske promenljive
 
 Kolone `fuel`, `seller_type`, `transmission` i `owner` imaju mali broj mogućih vrednosti (kategorija). U R-u ih pretvaramo u tip `factor`, kako bi ih grafici, statistički testovi i modeli tretirali kao kategorije, a ne kao običan tekst:
 
@@ -275,11 +275,11 @@ sum(is.na(dataset))
 str(dataset)
 ```
 
-Posle pripreme skup ima 6718 automobila i 13 kolona, bez nedostajućih vrednosti i bez nelogičnih vrednosti. Sve tehničke kolone su numeričke, a kategoričke kolone su tipa `factor`.
+Posle pripreme skup ima 6718 automobila i 13 kolona, bez nedostajućih vrednosti i bez nelogičnih vrednosti. Sve tehničke kolone su numeričke, a kategorijske kolone su tipa `factor`.
 
 # Univarijantna analiza
 
-U univarijantnoj analizi posmatramo **svaku promenljivu posebno**: koje vrednosti uzima, oko koje vrednosti se grupiše, koliko su vrednosti raspršene i da li je raspodela simetrična. Za numeričke promenljive koristimo histogram, a za kategoričke stubičasti grafik (barplot). Zaključci iz ovog dela će nam pomoći da odlučimo koje nove promenljive treba napraviti i koje statističke testove možemo da koristimo.
+U univarijantnoj analizi posmatramo **svaku promenljivu posebno**: koje vrednosti uzima, oko koje vrednosti se grupiše, koliko su vrednosti raspršene i da li je raspodela simetrična. Za numeričke promenljive koristimo histogram, a za kategorijske stubičasti grafik (barplot). Zaključci iz ovog dela će nam pomoći da odlučimo koje nove promenljive treba napraviti i koje statističke testove možemo da koristimo.
 
 ## Numeričke promenljive
 
@@ -390,9 +390,9 @@ ggplot(dataset, aes(x = factor(seats))) +
 
 Broj sedišta pretvaramo u kategoriju funkcijom `factor()` samo za ovaj grafik, kako bi svaki broj sedišta imao svoj stubić. Ogromna većina automobila ima 5 sedišta (oko 78%), a sledeći po učestalosti su automobili sa 7 sedišta (oko 14%), što su uglavnom SUV i porodična vozila. Ostale vrednosti (2, 4, 6, 8, 9, 10 i 14 sedišta) su retke.
 
-## Kategoričke promenljive
+## Kategorijske promenljive
 
-Za svaku kategoričku promenljivu prikazujemo procenat automobila u svakoj kategoriji. Funkcija `table()` broji automobile po kategorijama, `prop.table()` te brojeve pretvara u udele, a množenjem sa 100 dobijamo procente.
+Za svaku kategorijsku promenljivu prikazujemo procenat automobila u svakoj kategoriji. Funkcija `table()` broji automobile po kategorijama, `prop.table()` te brojeve pretvara u udele, a množenjem sa 100 dobijamo procente.
 
 ### Vrsta goriva (fuel)
 
@@ -459,4 +459,184 @@ Najviše automobila prodaje prvi vlasnik (62,2%), zatim drugi (28,1%), dok su tr
 
 - Ciljna promenljiva `selling_price` nema normalnu raspodelu i jako je asimetrična udesno. Zato ćemo je transformisati logaritmom, a za poređenje grupa koristiti neparametarske testove.
 - Većina numeričkih promenljivih (`km_driven`, `max_power`, `torque`, `engine`) je takođe asimetrična udesno. Približno simetrična je samo potrošnja goriva (`mileage`).
-- Kod kategoričkih promenljivih postoje kategorije sa veoma malo automobila: CNG i LPG, Trustmark Dealer i Test Drive Car. O njima ćemo voditi računa u nastavku.
+- Kod kategorijskih promenljivih postoje kategorije sa veoma malo automobila: CNG i LPG, Trustmark Dealer i Test Drive Car. O njima ćemo voditi računa u nastavku.
+
+# Feature engineering
+
+Feature engineering je pravljenje novih promenljivih i prilagođavanje postojećih, tako da modeli lakše uoče zakonitosti u podacima. U ovom poglavlju koristimo zaključke univarijantne analize i domensko znanje o automobilima.
+
+## Starost automobila
+
+Godina proizvodnje sama po sebi nije intuitivna mera: za cenu je bitno koliko je automobil star u trenutku prodaje. Podaci su prikupljeni 2020. godine (najnoviji automobili su iz 2020), pa starost računamo kao razliku između 2020. i godine proizvodnje.
+
+```{r}
+dataset$starost <- 2020 - dataset$year
+summary(dataset$starost)
+```
+
+Polovina automobila je stara između 3 i 9 godina, a medijana starosti je 6 godina. Promenljive `year` i `starost` nose istu informaciju, pa ćemo u modelima koristiti samo starost.
+
+```{r bar-starost, fig.height=3}
+ggplot(dataset, aes(x = starost)) +
+  geom_bar(fill = "steelblue") +
+  labs(x = "Starost (godine)", y = "Broj automobila",
+       title = "Broj automobila prema starosti")
+```
+
+Najviše automobila je staro 3 godine (proizvedeni 2017). Sasvim novih automobila (starost 0 i 1) ima manje, jer se oni retko prodaju kao polovni. Posle tri godine broj automobila postepeno opada sa starošću, a automobila starijih od 15 godina je veoma malo. Raspodela je asimetrična udesno. Ovaj grafik je nalik grafiku godine proizvodnje iz univarijantne analize, samo u obrnutom smeru, jer je starost dobijena kao 2020 − godina.
+
+## Pređeni kilometri po godini
+
+Isti broj pređenih kilometara ne znači isto za stariji i noviji automobil. Na primer, 100.000 km je mnogo za automobil star dve godine, a malo za automobil star 15 godina. Zato pravimo promenljivu koja meri koliko se automobil intenzivno koristio, odnosno prosečan broj kilometara po godini starosti. Starosti dodajemo 1 jer automobili iz 2020. imaju starost 0, a deljenje nulom nije dozvoljeno.
+
+```{r}
+dataset$km_po_godini <- dataset$km_driven / (dataset$starost + 1)
+summary(dataset$km_po_godini)
+```
+
+Polovina automobila pređe između 6.250 i 13.333 km godišnje, a medijana je oko 9.200 km. Ovo je nova numerička promenljiva, pa njenu raspodelu prikazujemo histogramom, kao i ostale numeričke promenljive u univarijantnoj analizi.
+
+```{r hist-km-godina, fig.height=3}
+ggplot(dataset, aes(x = km_po_godini)) +
+  geom_histogram(bins = 40, fill = "steelblue", color = "white") +
+  scale_x_continuous(labels = scales::comma) +
+  labs(x = "Pređeni kilometri po godini", y = "Broj automobila",
+       title = "Raspodela pređenih kilometara po godini")
+```
+
+Raspodela je asimetrična udesno: većina automobila pređe do 20.000 km godišnje, a mali broj automobila ima mnogo veće vrednosti. Tih automobila je malo, pa se na histogramu njihovi stubići skoro ne vide. Zato ih prikazujemo boxplotom, na kome je svaka netipična vrednost prikazana kao posebna tačka. Isprekidana crvena linija označava granicu od 40.000 km godišnje.
+
+```{r boxplot-km-godina, fig.height=2.5}
+ggplot(dataset, aes(x = km_po_godini)) +
+  geom_boxplot() +
+  scale_x_continuous(labels = scales::comma) +
+  labs(x = "Pređeni kilometri po godini",
+       title = "Raspodela pređenih kilometara po godini") +
+  theme(axis.text.y = element_blank(), axis.ticks.y = element_blank())
+
+sum(dataset$km_po_godini > 40000)
+```
+
+Maksimum od 120.000 km godišnje deluje sumnjivo, pa proveravamo automobile sa više od 60.000 km godišnje.
+
+```{r}
+sum(dataset$km_po_godini > 60000)
+dataset[dataset$km_po_godini > 60000, c("name", "year", "km_driven", "km_po_godini")]
+```
+
+Svih šest automobila je iz 2020. godine. Kod njih se kilometraža deli sa 1, pa je dobijena vrednost zapravo ukupna kilometraža. Neki od ovih modela (npr. Maruti Dzire i Hyundai Xcent) se u Indiji često koriste kao taksi vozila, pa velika kilometraža za godinu dana nije nemoguća. Vrednosti od 120.000 km su ipak veoma velike i mogu biti greška pri unosu, ali to ne možemo da proverimo. Pošto se radi o samo šest automobila, zadržavamo ih.
+
+Očekujemo da će automobili koji su se intenzivnije koristili biti jeftiniji, jer su više istrošeni.
+
+## Marka automobila
+
+Kolona `name` sadrži pun naziv modela (npr. „Maruti Swift Dzire VDI“) i ima previše različitih vrednosti da bi se direktno koristila. Prva reč naziva je marka automobila, a marka je jedan od najvažnijih faktora cene (BMW je skuplji od Marutija istih godina i kilometraže).
+
+```{r}
+dataset$brand <- word(dataset$name, 1)
+sort(table(dataset$brand), decreasing = TRUE)
+```
+
+Funkcija `word(x, 1)` iz paketa `stringr` vraća prvu reč teksta. Dobili smo 31 marku, ali mnoge imaju veoma malo automobila. Marke sa manje od 30 automobila spajamo u zajedničku kategoriju. Da ne bismo pomešali npr. Volvo i Daewoo, retke luksuzne marke idu u kategoriju „Ostale luksuzne“, a ostale retke marke u kategoriju „Ostale“.
+
+```{r}
+luksuzne <- c("Mercedes-Benz", "BMW", "Audi", "Volvo", "Jaguar", "Lexus", "Land")
+broj <- table(dataset$brand)
+retke <- names(broj)[broj < 30]
+
+dataset$brand[dataset$brand %in% retke & dataset$brand %in% luksuzne] <- "Ostale luksuzne"
+dataset$brand[dataset$brand %in% retke] <- "Ostale"
+dataset$brand <- as.factor(dataset$brand)
+```
+
+U prvom koraku retke luksuzne marke (Volvo, Jaguar, Lexus, Land Rover) dobijaju naziv „Ostale luksuzne“. Taj naziv više nije u vektoru `retke`, pa u drugom koraku sve preostale retke marke dobijaju naziv „Ostale“.
+
+```{r bar-marka, fig.height=4}
+redosled <- names(sort(table(dataset$brand)))
+
+ggplot(dataset, aes(x = factor(brand, levels = redosled))) +
+  geom_bar(fill = "steelblue") +
+  coord_flip() +
+  labs(x = "Marka", y = "Broj automobila", title = "Broj automobila po marki")
+```
+
+Najzastupljenija marka je Maruti, sa skoro trećinom svih automobila, a slede Hyundai, Mahindra i Tata. To su jeftinije indijske i korejske marke, što objašnjava zašto je većina cena niska. Luksuzne marke (Mercedes-Benz, BMW, Audi i ostale) zajedno čine oko 2% automobila. Da bi grafik bio pregledniji, marke smo poređali po broju automobila: `sort(table(...))` sortira marke od najmanje do najveće zastupljenosti, a `factor(..., levels = redosled)` zadaje taj redosled kategorija, isto kao kod promenljive `owner`. Funkcija `coord_flip` okreće grafik da bi nazivi bili čitljivi.
+
+## Model automobila
+
+Marka nije dovoljna da opiše automobil: Toyota Innova i Toyota Etios su ista marka, a Innova je veći i znatno skuplji automobil. Druga reč naziva je model automobila (Swift, Alto, i20, Innova...). Model pravimo spajanjem marke i druge reči naziva, jer različite marke mogu imati modele sa istim imenom.
+
+```{r}
+dataset$model <- paste(word(dataset$name, 1), word(dataset$name, 2))
+length(unique(dataset$model))
+head(sort(table(dataset$model), decreasing = TRUE), 10)
+```
+
+Postoji 200 različitih modela, a najčešći su Maruti Swift, Maruti Alto i Hyundai i20. Kao i kod marke, retke modele spajamo u kategoriju „Ostalo“. Ovde koristimo prag od 40 automobila, jer funkcija `randomForest`, koju ćemo koristiti u modelima, ne radi sa kategorijskom promenljivom koja ima više od 53 kategorije. Sa pragom od 40 dobijamo 46 kategorija.
+
+```{r}
+broj <- table(dataset$model)
+retki <- names(broj)[broj < 40]
+dataset$model[dataset$model %in% retki] <- "Ostalo"
+dataset$model <- as.factor(dataset$model)
+nlevels(dataset$model)
+round(mean(dataset$model == "Ostalo") * 100, 1)
+```
+
+U kategoriji „Ostalo“ je oko 22% automobila. Za njih model ne nosi dodatnu informaciju, ali i dalje imamo njihovu marku. Očekujemo da će model automobila poboljšati predviđanje, jer razlikuje jeftinije i skuplje automobile iste marke.
+
+## Spajanje retkih kategorija
+
+U univarijantnoj analizi videli smo da neke kategorije imaju veoma malo automobila. Takve kategorije prave problem modelima: ako se cela kategorija nađe u test skupu, a ne u trening skupu, model ne zna šta da radi sa njom. Zato ih spajamo sa najsličnijom kategorijom.
+
+- **Test Drive Car** (5 automobila) su skoro novi automobili iz 2019. godine, bez prethodnog privatnog vlasnika. Najsličniji su kategoriji „First Owner“.
+- **Trustmark Dealer** (27 automobila) je sertifikovani prodavac automobila, pa ga spajamo sa kategorijom „Dealer“.
+- **CNG** (52) i **LPG** (35) su oba automobili na gas, pa ih spajamo u kategoriju „CNG/LPG“.
+
+```{r}
+dataset$owner[dataset$owner == "Test Drive Car"] <- "First Owner"
+dataset$owner <- droplevels(dataset$owner)
+
+dataset$seller_type[dataset$seller_type == "Trustmark Dealer"] <- "Dealer"
+dataset$seller_type <- droplevels(dataset$seller_type)
+
+dataset$fuel <- as.character(dataset$fuel)
+dataset$fuel[dataset$fuel %in% c("CNG", "LPG")] <- "CNG/LPG"
+dataset$fuel <- as.factor(dataset$fuel)
+
+table(dataset$owner)
+table(dataset$seller_type)
+table(dataset$fuel)
+```
+
+Funkcija `droplevels` briše nivoe faktora koji više nemaju nijedan automobil. Kod goriva kategorija „CNG/LPG“ ne postoji među nivoima faktora, pa kolonu prvo pretvaramo u tekst, menjamo vrednosti, a zatim je ponovo pretvaramo u faktor.
+
+## Logaritam cene
+
+Univarijantna analiza je pokazala da je cena jako asimetrična udesno. Zbog toga bi skupi automobili imali preveliki uticaj na linearni model, a odnos cene i ostalih promenljivih je procentualni (npr. svaka godina starosti smanjuje cenu za približno isti procenat, a ne za isti iznos). Zato pravimo novu promenljivu, logaritam cene, koju ćemo koristiti kao ciljnu promenljivu.
+
+```{r}
+dataset$log_price <- log(dataset$selling_price)
+summary(dataset$log_price)
+```
+
+```{r hist-log-cena, fig.height=3}
+ggplot(dataset, aes(x = log_price)) +
+  geom_histogram(bins = 40, fill = "steelblue", color = "white") +
+  labs(x = "Logaritam prodajne cene", y = "Broj automobila",
+       title = "Raspodela logaritma prodajne cene")
+```
+
+```{r}
+set.seed(123)
+shapiro.test(sample(dataset$log_price, 5000))
+```
+
+Posle logaritmovanja raspodela je skoro simetrična: prosek (12,89) i medijana (12,95) su gotovo jednaki, a dugačak rep skupih automobila je nestao. Shapiro-Wilk test i dalje odbacuje normalnost (p < 0,05), jer na ovako velikom uzorku test primećuje i mala odstupanja. Ipak, statistika W je porasla sa 0,58 na 0,99, što pokazuje da je raspodela mnogo bliža normalnoj.
+Predviđenu vrednost logaritma cene lako vraćamo u rupije funkcijom `exp()`.
+
+## Zaključak feature engineering-a
+
+- Napravili smo pet novih promenljivih: `starost`, `km_po_godini`, `brand`, `model` i `log_price`.
+- Retke kategorije promenljivih `owner`, `seller_type` i `fuel` spojili smo sa najsličnijim kategorijama.
+- Kolone `name`, `year` i `selling_price` su sada zamenjene novim promenljivima. Njih ćemo izbaciti u poglavlju o selekciji promenljivih.
