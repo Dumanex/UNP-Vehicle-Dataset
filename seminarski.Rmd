@@ -613,7 +613,17 @@ Funkcija `droplevels` briše nivoe faktora koji više nemaju nijedan automobil. 
 
 ## Logaritam cene
 
-Univarijantna analiza je pokazala da je cena jako asimetrična udesno. Zbog toga bi skupi automobili imali preveliki uticaj na linearni model, a odnos cene i ostalih promenljivih je procentualni (npr. svaka godina starosti smanjuje cenu za približno isti procenat, a ne za isti iznos). Zato pravimo novu promenljivu, logaritam cene, koju ćemo koristiti kao ciljnu promenljivu.
+Univarijantna analiza je pokazala da je cena jako asimetrična udesno. Radi poređenja ponovo prikazujemo histogram cene.
+
+```{r hist-cena-pre-log, fig.height=3}
+ggplot(dataset, aes(x = selling_price)) +
+  geom_histogram(bins = 40, fill = "steelblue", color = "white") +
+  scale_x_continuous(labels = scales::comma) +
+  labs(x = "Prodajna cena (rupije)", y = "Broj automobila",
+       title = "Raspodela prodajne cene pre logaritmovanja")
+```
+
+Većina automobila je skoncentrisana u nekoliko prvih stubića, a dugačak rep skupih automobila ide do 10 miliona rupija. Zbog toga bi skupi automobili imali preveliki uticaj na linearni model, a odnos cene i ostalih promenljivih je procentualni (npr. svaka godina starosti smanjuje cenu za približno isti procenat, a ne za isti iznos). Zato pravimo novu promenljivu, logaritam cene, koju ćemo koristiti kao ciljnu promenljivu.
 
 ```{r}
 dataset$log_price <- log(dataset$selling_price)
@@ -632,7 +642,7 @@ set.seed(123)
 shapiro.test(sample(dataset$log_price, 5000))
 ```
 
-Posle logaritmovanja raspodela je skoro simetrična: prosek (12,89) i medijana (12,95) su gotovo jednaki, a dugačak rep skupih automobila je nestao. Shapiro-Wilk test i dalje odbacuje normalnost (p < 0,05), jer na ovako velikom uzorku test primećuje i mala odstupanja. Ipak, statistika W je porasla sa 0,58 na 0,99, što pokazuje da je raspodela mnogo bliža normalnoj.
+U poređenju sa histogramom cene pre logaritmovanja, razlika je jasna: posle logaritmovanja raspodela je skoro simetrična, prosek (12,89) i medijana (12,95) su gotovo jednaki, a dugačak rep skupih automobila je nestao. Shapiro-Wilk test i dalje odbacuje normalnost (p < 0,05), jer na ovako velikom uzorku test primećuje i mala odstupanja. Ipak, statistika W je porasla sa 0,58 na 0,99, što pokazuje da je raspodela mnogo bliža normalnoj.
 Predviđenu vrednost logaritma cene lako vraćamo u rupije funkcijom `exp()`.
 
 ## Zaključak feature engineering-a
@@ -860,3 +870,272 @@ Tabela kontingencije prikazuje broj automobila za svaku kombinaciju kategorija, 
 - Sve kategorijske promenljive su statistički značajno povezane sa cenom. Najveće razlike su prema marki i tipu menjača.
 - Zapremina motora, snaga i obrtni moment su međusobno jako korelisani, pa nose sličnu informaciju. O tome ćemo voditi računa u selekciji promenljivih.
 - Neke veze su delimično posledica drugih promenljivih (broj vlasnika i starost, `km_po_godini` i jačina motora). Zato je potrebno posmatrati sve promenljive zajedno, što radimo u modelima.
+
+# Selekcija promenljivih
+
+U selekciji odlučujemo koje promenljive ulaze u modele. Cilj je da izbacimo promenljive koje su zamenjene novim promenljivima ili koje ponavljaju informaciju drugih promenljivih, jer one modele čine složenijim, a ne doprinose predviđanju.
+
+## Promenljive zamenjene u feature engineering-u
+
+Kolone `name`, `year` i `selling_price` su u feature engineering-u zamenjene novim promenljivima:
+
+- `name` je zamenjena promenljivama `brand` i `model`,
+- `year` je zamenjena promenljivom `starost`, koja nosi istu informaciju,
+- `selling_price` je zamenjena promenljivom `log_price`, koja je naša ciljna promenljiva. Kolonu `selling_price` ne smemo ostaviti među prediktorima, jer bi model tada „predviđao“ cenu na osnovu same cene.
+
+## Multikolinearnost
+
+U multivarijantnoj analizi videli smo da su zapremina motora, snaga i obrtni moment međusobno jako korelisani. Ponovo prikazujemo deo korelacione matrice koji se odnosi na ove tri promenljive i cenu.
+
+```{r kor-motor, fig.height=3}
+kor_motor <- round(cor(dataset[, c("log_price", "engine", "max_power", "torque")],
+                       method = "spearman"), 2)
+kor_motor_tabela <- as.data.frame(as.table(kor_motor))
+
+ggplot(kor_motor_tabela, aes(x = Var1, y = Var2, fill = Freq)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = Freq), size = 4) +
+  scale_fill_gradient2(low = "steelblue", mid = "white", high = "firebrick",
+                       limits = c(-1, 1)) +
+  labs(x = "", y = "", fill = "rho",
+       title = "Korelacije karakteristika motora i cene")
+```
+
+Zapremina motora je jako povezana sa obrtnim momentom (0,84) i snagom (0,73), a snaga i obrtni moment međusobno (0,80). Sa cenom je zapremina motora povezana najslabije od ove tri promenljive (0,48). Kada su prediktori jako povezani, linearni model ne može pouzdano da razdvoji uticaj svakog od njih, pa koeficijenti postaju nestabilni i teški za tumačenje. Ovu pojavu nazivamo multikolinearnost.
+
+Multikolinearnost merimo faktorom inflacije varijanse (VIF). VIF neke promenljive pokazuje koliko dobro se ona može predvideti pomoću ostalih prediktora. Vrednost 1 znači da nije povezana sa ostalima, vrednosti iznad 5 ukazuju na izraženu multikolinearnost, a vrednosti iznad 10 na ozbiljan problem. Za računanje koristimo funkciju `vif` iz paketa `car`, na linearnom modelu sa svim numeričkim prediktorima.
+
+```{r}
+library(car)
+
+model_vif <- lm(log_price ~ starost + km_driven + km_po_godini + mileage +
+                  engine + max_power + torque + seats, data = dataset)
+round(vif(model_vif), 2)
+```
+
+Nijedna vrednost nije veća od 10, ali su VIF vrednosti za obrtni moment (5,63), snagu (5,05) i zapreminu motora (4,97) najveće i oko granice od 5. Ove tri promenljive opisuju jačinu motora, pa je dovoljno zadržati dve. Izbacujemo zapreminu motora (`engine`), jer je od ove tri najslabije povezana sa cenom ($\rho = 0,48$, prema 0,63 za snagu i 0,62 za obrtni moment), a jako je povezana sa obrtnim momentom (0,84).
+
+```{r}
+model_vif <- lm(log_price ~ starost + km_driven + km_po_godini + mileage +
+                  max_power + torque + seats, data = dataset)
+round(vif(model_vif), 2)
+```
+
+Posle izbacivanja zapremine motora sve VIF vrednosti su ispod 5.
+
+## Promenljive koje zadržavamo uprkos slaboj vezi sa cenom
+
+Potrošnja goriva (`mileage`) skoro da nije povezana sa cenom ($\rho = 0,025$), ali je zadržavamo. Korelacija meri vezu jedne promenljive sa cenom, a promenljiva može biti korisna u kombinaciji sa ostalima. Na primer, potrošnja je povezana sa jačinom motora i brojem sedišta, pa među automobilima sa istim motorom može razlikovati ekonomičnije modele. Iz istog razloga zadržavamo i promenljivu `km_po_godini`. Da li ove promenljive zaista doprinose predviđanju, videćemo u modelima: Lasso regresija sama izbacuje nepotrebne promenljive, a random forest pokazuje važnost svake promenljive.
+
+## Konačan skup podataka
+
+```{r}
+dataset <- dataset %>%
+  select(-name, -year, -selling_price, -engine)
+
+str(dataset)
+```
+
+Funkcija `select` sa znakom minus izbacuje navedene kolone. Konačan skup ima 6718 automobila, ciljnu promenljivu `log_price` i 13 prediktora: sedam numeričkih (`starost`, `km_driven`, `km_po_godini`, `mileage`, `max_power`, `torque`, `seats`) i šest kategorijskih (`fuel`, `seller_type`, `transmission`, `owner`, `brand`, `model`).
+
+# Modeli
+
+U ovom poglavlju pravimo modele za predviđanje logaritma cene. Prvo delimo podatke na trening i test skup. Modele učimo i biramo njihova podešavanja isključivo na trening skupu, a test skup koristimo samo jednom, na kraju, za konačno poređenje svih modela. Tako dobijamo poštenu procenu kako bi modeli radili na novim automobilima koje nisu videli.
+
+Kao baseline koristimo naivni model koji za svaki automobil predviđa prosečnu log cenu iz trening skupa. Svaki pravi model mora da bude bolji od njega da bi imao smisla.
+
+## Podela na trening i test skup
+
+```{r}
+set.seed(123)
+indeksi <- sample(1:nrow(dataset), 0.8 * nrow(dataset))
+trening <- dataset[indeksi, ]
+test <- dataset[-indeksi, ]
+
+nrow(trening)
+nrow(test)
+```
+
+Funkcija `sample` nasumično bira 80% rednih brojeva redova, koji čine trening skup, a ostalih 20% (`-indeksi` znači „svi redovi osim izabranih“) čini test skup. Funkcija `set.seed(123)` obezbeđuje da se pri svakom pokretanju dobije ista podela.
+
+Podela je nasumična, pa proveravamo da li trening i test skup imaju sličnu raspodelu cene.
+
+```{r box-podela, fig.height=2.5}
+podela <- data.frame(skup = c(rep("trening", nrow(trening)), rep("test", nrow(test))),
+                     log_price = c(trening$log_price, test$log_price))
+
+ggplot(podela, aes(x = skup, y = log_price)) +
+  geom_boxplot(fill = "steelblue") +
+  labs(x = "Skup", y = "Logaritam cene", title = "Cena u trening i test skupu")
+```
+
+Boxplotovi su skoro identični: medijana, kvartili i raspon cena su gotovo isti u oba skupa, pa je podela dobra. Funkcija `rep("trening", n)` ponavlja tekst „trening“ n puta, čime označavamo kom skupu pripada svaka cena.
+
+Proveravamo i da li svaka kategorija iz test skupa postoji u trening skupu, jer model ne može da predvidi cenu za kategoriju koju nije video.
+
+```{r}
+min(table(trening$brand))
+min(table(trening$model))
+```
+
+Najređa marka ima 20 automobila u trening skupu, a najređi model 31, pa su sve kategorije zastupljene u trening skupu.
+
+## Linearna regresija
+
+Linearni model gradimo postepeno, dodavanjem grupa prediktora. Svaka grupa odgovara jednom pitanju, pa vidimo koliko koja grupa doprinosi predviđanju. Modele poredimo pomoću:
+
+- **prilagođenog $R^2$** – udeo varijabilnosti cene koji model objašnjava, umanjen za broj prediktora, tako da model ne izgleda bolje samo zato što ima više prediktora,
+- **AIC** (Akaikeov informacioni kriterijum) – meri koliko dobro model opisuje podatke, uz kaznu za broj parametara; manja vrednost je bolja,
+- **F-testa** (`anova`) – za dva modela od kojih veći sadrži sve prediktore manjeg testira hipoteze H0: dodati prediktori ne poboljšavaju model i H1: dodati prediktori poboljšavaju model.
+
+### M0 i M1: baseline i starost
+
+Model M0 nema prediktore, pa za svaki automobil predviđa prosečnu log cenu. To je naš naivni baseline. Model M1 sadrži samo starost, najjači pojedinačni prediktor iz multivarijantne analize.
+
+```{r}
+m0 <- lm(log_price ~ 1, data = trening)
+m1 <- lm(log_price ~ starost, data = trening)
+summary(m1)
+```
+
+```{r scatter-m1, fig.height=3}
+ggplot(trening, aes(x = starost, y = log_price)) +
+  geom_point(alpha = 0.2, color = "steelblue") +
+  geom_abline(intercept = coef(m1)[1], slope = coef(m1)[2], color = "red") +
+  labs(x = "Starost (godine)", y = "Logaritam cene",
+       title = "Model M1: log cena u zavisnosti od starosti")
+```
+
+Crvena prava je model M1: log cena = 13,76 − 0,137 · starost. Funkcija `geom_abline` crta pravu sa zadatim odsečkom i nagibom, koje uzimamo iz modela funkcijom `coef`. Pošto je ciljna promenljiva logaritam cene, koeficijent tumačimo procentualno: $e^{-0,137} - 1 \approx -0,128$, odnosno svaka godina starosti smanjuje cenu za oko 12,8%. Odsečak $e^{13,76} \approx$ 950.000 rupija je procenjena cena novog automobila (starost 0).
+
+Sama starost objašnjava oko 51% varijabilnosti log cene ($R^2 = 0,51$). Na grafiku se vidi veliko rasipanje oko prave, jer automobili iste starosti imaju vrlo različite cene u zavisnosti od marke i motora. Zato dodajemo nove prediktore.
+
+### M2, M3 i M4: dodavanje grupa prediktora
+
+- **M2** dodaje tehničke karakteristike i pohabanost: snagu, obrtni moment, potrošnju, broj sedišta, pređene kilometre i kilometre po godini.
+- **M3** dodaje tip automobila i prodaje: menjač, gorivo, redni broj vlasnika i vrstu prodavca.
+- **M4** dodaje marku i model automobila.
+
+```{r}
+m2 <- lm(log_price ~ starost + max_power + torque + mileage + seats +
+           km_driven + km_po_godini, data = trening)
+m3 <- lm(log_price ~ starost + max_power + torque + mileage + seats +
+           km_driven + km_po_godini + transmission + fuel + owner + seller_type,
+         data = trening)
+m4 <- lm(log_price ~ starost + max_power + torque + mileage + seats +
+           km_driven + km_po_godini + transmission + fuel + owner + seller_type +
+           brand + model, data = trening)
+
+anova(m0, m1, m2, m3, m4)
+```
+
+Funkcija `anova` sa više modela poredi svaki model sa prethodnim. Kolona `RSS` je suma kvadrata grešaka modela, a `Pr(>F)` je p-vrednost F-testa. Za svaki korak p-vrednost je manja od 0,05, pa odbacujemo H0: svaka grupa prediktora značajno poboljšava model. Najveće smanjenje greške donose starost (RSS pada sa 3041 na 1491) i tehničke karakteristike (na 520), a zatim marka i model (sa 487 na 271).
+
+### M5: nelinearnost i sinergija
+
+U multivarijantnoj analizi, na dijagramu rasejanja snage i cene, primetili smo da veza nije potpuno linearna. Ponovo prikazujemo taj grafik, ovog puta na trening skupu, i pored prave (crveno) crtamo i krivu koja prati podatke (zeleno).
+
+```{r scatter-snaga-m5, fig.height=3}
+ggplot(trening, aes(x = max_power, y = log_price)) +
+  geom_point(alpha = 0.2, color = "steelblue") +
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  geom_smooth(method = "loess", se = FALSE, color = "darkgreen") +
+  labs(x = "Snaga motora (bhp)", y = "Logaritam cene",
+       title = "Odnos snage motora i cene: prava i kriva")
+```
+
+Argument `method = "loess"` crta glatku krivu koja prati podatke bez pretpostavke da je veza prava linija. Zelena kriva strmo raste kod slabijih automobila (do oko 100 bhp), a zatim se savija i kod jačih automobila ostaje ispod prave, sve više kako snaga raste: cena sa snagom raste sve sporije. Takvu zakrivljenu vezu prava ne može da opiše, ali je može opisati model sa kvadratom snage. Isto proveravamo i za starost, jer je moguće da brzina pada cene nije ista za nove i stare automobile.
+
+```{r scatter-starost-m5, fig.height=3}
+ggplot(trening, aes(x = starost, y = log_price)) +
+  geom_point(alpha = 0.2, color = "steelblue") +
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  geom_smooth(method = "loess", se = FALSE, color = "darkgreen") +
+  labs(x = "Starost (godine)", y = "Logaritam cene",
+       title = "Odnos starosti i cene: prava i kriva")
+```
+
+Do oko 15 godina zelena kriva skoro prati pravu, a kod starijih automobila se izravnava i ostaje iznad prave: kod najstarijih automobila cena opada sporije nego što prava predviđa. Odstupanje je manje nego kod snage, ali postoji. Zato modelu M4 dodajemo kvadrate starosti i snage, koji omogućavaju zakrivljenu vezu.
+
+Dodajemo i sinergiju starosti i tipa menjača. Sinergija (u statistici se naziva i interakcija) znači da uticaj jedne promenljive zavisi od vrednosti druge: proveravamo da li automobili sa automatskim i manuelnim menjačem gube vrednost istom brzinom.
+
+```{r}
+m5 <- lm(log_price ~ starost + max_power + torque + mileage + seats +
+           km_driven + km_po_godini + transmission + fuel + owner + seller_type +
+           brand + model + I(starost^2) + I(max_power^2) + starost * transmission,
+         data = trening)
+
+anova(m4, m5)
+
+koeficijenti <- summary(m5)$coefficients
+signif(koeficijenti[c("starost", "I(starost^2)", "max_power", "I(max_power^2)",
+                      "transmissionManual", "starost:transmissionManual"), ], 3)
+```
+
+Funkcija `I()` govori R-u da `starost^2` izračuna kao kvadrat, a oznaka `starost * transmission` predstavlja sinergiju. Zapis `a * b` u formuli znači da model sadrži obe promenljive i njihovu sinergiju. Pošto su starost i tip menjača već u modelu, dodaje se samo sinergija. U ispisu rezultata R sinergiju uvek označava dvotačkom (`starost:transmissionManual`), pa pod tim nazivom izdvajamo i njen koeficijent. Iz rezultata funkcije `summary` izdvajamo samo koeficijente za nove članove modela, jer model ima ukupno 81 koeficijent (većina pripada markama i modelima).
+
+F-test daje p < 0,05, pa novi članovi značajno poboljšavaju model. Tumačenje koeficijenata:
+
+- Koeficijent uz starost je negativan, a uz kvadrat starosti pozitivan. To znači da se pad cene usporava kako automobil stari, što odgovara izravnavanju zelene krive na grafiku.
+- Koeficijent uz snagu je pozitivan, a uz kvadrat snage negativan: svaka dodatna konjska snaga povećava cenu, ali sve manje kod najjačih automobila, kao što smo videli na grafiku.
+- Sinergija `starost:transmissionManual` je pozitivna (0,014): automobili sa manuelnim menjačem gube vrednost za oko 1,4 procentna poena godišnje sporije od automobila sa automatskim menjačem. Automatski menjač je skuplji kod novog automobila, ali ta prednost vremenom slabi.
+
+### M6: sinergija kilometraže i vrste goriva
+
+Dizel motori se smatraju izdržljivijim od benzinskih i često se koriste za automobile koji mnogo putuju. Zato je razumno pretpostaviti da velika kilometraža manje obara cenu dizel automobila nego benzinskog. Ovu pretpostavku proveravamo tako što modelu M5 dodajemo sinergiju pređenih kilometara i vrste goriva.
+
+```{r}
+m6 <- update(m5, . ~ . + km_driven * fuel)
+
+anova(m5, m6)
+summary(m5)$adj.r.squared
+summary(m6)$adj.r.squared
+AIC(m5)
+AIC(m6)
+```
+
+Funkcija `update` pravi novi model na osnovu postojećeg: zapis `. ~ . + km_driven * fuel` znači „ista ciljna promenljiva i isti prediktori kao u modelu M5, uz dodatu sinergiju“.
+
+F-test daje p = 0,315 > 0,05, pa ne odbacujemo H0: sinergija ne poboljšava model značajno. Prilagođeni $R^2$ ostaje praktično isti, a AIC je veći nego kod modela M5 (-805,5 prema -807,1), što znači da je model sa dodatnim koeficijentima lošiji. Pretpostavka o izdržljivosti dizel motora nije se potvrdila u podacima: kilometraža obara cenu dizel i benzinskih automobila na sličan način. Zato sinergiju ne zadržavamo, a model M5 ostaje najbolji linearni model.
+
+### Poređenje linearnih modela
+
+```{r}
+poredjenje_lm <- data.frame(
+  model = c("M0", "M1", "M2", "M3", "M4", "M5", "M6"),
+  broj_koeficijenata = c(length(coef(m0)), length(coef(m1)), length(coef(m2)),
+                         length(coef(m3)), length(coef(m4)), length(coef(m5)),
+                         length(coef(m6))),
+  prilagodjeni_R2 = round(c(summary(m0)$adj.r.squared, summary(m1)$adj.r.squared,
+                            summary(m2)$adj.r.squared, summary(m3)$adj.r.squared,
+                            summary(m4)$adj.r.squared, summary(m5)$adj.r.squared,
+                            summary(m6)$adj.r.squared), 4),
+  AIC = round(c(AIC(m0), AIC(m1), AIC(m2), AIC(m3), AIC(m4), AIC(m5), AIC(m6)), 1))
+poredjenje_lm
+```
+
+```{r bar-lm-r2, fig.height=2.5}
+ggplot(poredjenje_lm, aes(x = model, y = prilagodjeni_R2)) +
+  geom_col(fill = "steelblue") +
+  geom_text(aes(label = prilagodjeni_R2), vjust = -0.3, size = 3) +
+  ylim(0, 1) +
+  labs(x = "Model", y = "Prilagođeni R2",
+       title = "Prilagođeni R2 linearnih modela")
+```
+
+Od M0 do M5 prilagođeni $R^2$ raste, a AIC opada, pa je svaki od tih modela bolji od prethodnog. Model M6 se od M5 ne razlikuje po prilagođenom $R^2$, a ima veći AIC, pa je dodatna sinergija bila nepotrebna. Najveći skok donosi starost (sa 0 na 0,51), zatim tehničke karakteristike (na 0,83), pa marka i model (sa 0,84 na 0,91). Tip menjača, gorivo, vlasnik i prodavac (M3) donose malo, jer je deo te informacije već sadržan u tehničkim karakteristikama. Nelinearni članovi i sinergija (M5) donose malo, ali statistički značajno poboljšanje. Model M5 objašnjava oko 91% varijabilnosti log cene i njega biramo kao najbolji linearni model.
+
+### Provera pretpostavki modela M5
+
+Linearna regresija pretpostavlja da reziduali (razlike između stvarnih i predviđenih vrednosti) nemaju obrazac, imaju približno istu varijansu i približno normalnu raspodelu. To proveravamo grafikom reziduala i QQ grafikom.
+
+```{r rezidual-m5, fig.height=4}
+par(mfrow = c(1, 2))
+plot(m5, which = 1)
+plot(m5, which = 2)
+par(mfrow = c(1, 1))
+```
+
+Funkcija `plot` za linearni model crta dijagnostičke grafike: `which = 1` reziduale u odnosu na predviđene vrednosti, a `which = 2` QQ grafik. Funkcija `par(mfrow = c(1, 2))` postavlja dva grafika jedan pored drugog.
+
+Na levom grafiku reziduali su raspoređeni oko nule bez jasnog obrasca, a rasipanje je približno isto za sve predviđene vrednosti. To znači da logaritmovanjem cene nismo dobili „levak“ koji bi imala obična cena. Na QQ grafiku tačke prate pravu u srednjem delu, a odstupaju na krajevima: postoji nešto više automobila sa velikim greškama nego što bi bilo kod normalne raspodele. Ovi automobili su netipični slučajevi čiju cenu model ne može da objasni dostupnim promenljivima. Odstupanje je umereno, pa pretpostavke smatramo približno ispunjenim.
