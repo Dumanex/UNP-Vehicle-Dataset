@@ -1139,3 +1139,291 @@ par(mfrow = c(1, 1))
 Funkcija `plot` za linearni model crta dijagnostičke grafike: `which = 1` reziduale u odnosu na predviđene vrednosti, a `which = 2` QQ grafik. Funkcija `par(mfrow = c(1, 2))` postavlja dva grafika jedan pored drugog.
 
 Na levom grafiku reziduali su raspoređeni oko nule bez jasnog obrasca, a rasipanje je približno isto za sve predviđene vrednosti. To znači da logaritmovanjem cene nismo dobili „levak“ koji bi imala obična cena. Na QQ grafiku tačke prate pravu u srednjem delu, a odstupaju na krajevima: postoji nešto više automobila sa velikim greškama nego što bi bilo kod normalne raspodele. Ovi automobili su netipični slučajevi čiju cenu model ne može da objasni dostupnim promenljivima. Odstupanje je umereno, pa pretpostavke smatramo približno ispunjenim.
+
+
+## Ridge i Lasso regresija
+
+Ridge i Lasso su linearni modeli sa **regularizacijom**. Pored greške modela, oni kažnjavaju i veličinu koeficijenata, pa koeficijenti ne mogu da postanu preveliki. Jačinu kazne određuje parametar $\lambda$: za $\lambda = 0$ dobijamo običnu linearnu regresiju, a što je $\lambda$ veće, koeficijenti su bliži nuli.
+
+- **Ridge** kažnjava zbir kvadrata koeficijenata. Svi koeficijenti se smanjuju, ali nijedan ne postaje tačno nula. Koristan je kada su prediktori međusobno korelisani.
+- **Lasso** kažnjava zbir apsolutnih vrednosti koeficijenata. Neke koeficijente postavlja tačno na nulu, pa sam izbacuje nepotrebne prediktore (automatska selekcija).
+
+Ovim modelima dajemo sve prediktore koji su prošli selekciju, bez kvadrata i sinergija koje smo ručno dodali u modelu M5. Tako proveravamo da li automatski pristup, u kome model sam odlučuje koliki je uticaj svakog prediktora, može da zameni ručnu izgradnju linearnog modela.
+
+### Priprema podataka
+
+Funkcije paketa `glmnet` ne rade sa formulom, već sa matricom prediktora i vektorom ciljne promenljive. Matricu pravimo funkcijom `model.matrix`, koja kategorijske promenljive pretvara u dummy promenljive (kolone sa vrednostima 0 i 1), isto kao što to `lm` radi automatski.
+
+```{r}
+library(glmnet)
+
+x_trening <- model.matrix(log_price ~ ., data = trening)[, -1]
+y_trening <- trening$log_price
+x_test <- model.matrix(log_price ~ ., data = test)[, -1]
+
+dim(x_trening)
+```
+
+Tačka u formuli `log_price ~ .` znači „svi ostali prediktori iz tabele“. Dobili smo matricu sa 77 kolona: sedam numeričkih prediktora i dummy kolone kategorijskih promenljivih. Zapis `[, -1]` izbacuje prvu kolonu (odsečak), jer ga `glmnet` dodaje sam. Funkcija `glmnet` pre učenja sama standardizuje prediktore, pa kazna jednako tretira promenljive merene u različitim jedinicama (npr. kilometre i konjske snage).
+
+### Izbor parametra lambda
+
+Vrednost $\lambda$ biramo 10-strukom unakrsnom validacijom (cross-validation) na trening skupu. Trening skup se deli na 10 delova, model se 10 puta uči na 9 delova i proverava na preostalom delu, a za svaku vrednost $\lambda$ računa se prosečna greška. Biramo $\lambda$ sa najmanjom greškom. Sve to radi funkcija `cv.glmnet`. Zadajemo joj niz od 100 vrednosti $\lambda$ od $10$ do $10^{-4}$, a argument `alpha` određuje vrstu modela: `alpha = 0` je Ridge, a `alpha = 1` Lasso.
+
+```{r}
+lambde <- 10^seq(1, -4, length = 100)
+
+set.seed(123)
+cv_ridge <- cv.glmnet(x_trening, y_trening, alpha = 0, lambda = lambde)
+set.seed(123)
+cv_lasso <- cv.glmnet(x_trening, y_trening, alpha = 1, lambda = lambde)
+
+cv_ridge$lambda.min
+cv_lasso$lambda.min
+sqrt(min(cv_ridge$cvm))
+sqrt(min(cv_lasso$cvm))
+```
+
+Polje `lambda.min` sadrži vrednost $\lambda$ sa najmanjom greškom unakrsne validacije, a `cvm` prosečnu kvadratnu grešku za svaku vrednost $\lambda$. Koren najmanje greške je RMSE unakrsne validacije: 0,228 za Ridge i 0,229 za Lasso.
+
+```{r cv-ridge-lasso, fig.height=3.5}
+par(mfrow = c(1, 2))
+plot(cv_ridge, main = "Ridge")
+plot(cv_lasso, main = "Lasso")
+par(mfrow = c(1, 1))
+```
+
+Na x-osi grafika je $-\log(\lambda)$, pa levo su velike vrednosti $\lambda$ (jaka kazna), a desno male (slaba kazna). Na y-osi je srednja kvadratna greška unakrsne validacije (crvene tačke) sa intervalom pouzdanosti. Desna isprekidana linija označava `lambda.min`, a leva `lambda.1se`, najveću vrednost $\lambda$ čija je greška u okviru jedne standardne greške od najmanje. Brojevi iznad grafika pokazuju koliko koeficijenata je različito od nule: Ridge uvek zadržava svih 77, a Lasso pri jakoj kazni nijedan.
+
+Kod oba modela greška je velika pri jakoj kazni (levo) i opada kako kazna slabi (udesno). Oba modela biraju najmanju zadatu vrednost $\lambda = 10^{-4}$, što je praktično bez kazne, odnosno obična linearna regresija. To znači da regularizacija ne pomaže: model nema problem sa prenaučenošću (overfitting), jer ima manje od 80 koeficijenata na 5374 automobila, a multikolinearnost smo smanjili u selekciji.
+
+### Koje koeficijente Lasso izbacuje
+
+```{r lasso-putanje, fig.height=3.5}
+plot(cv_lasso$glmnet.fit, xvar = "lambda")
+```
+
+Grafik prikazuje putanje koeficijenata Lasso modela: svaka linija je jedan koeficijent, a pokazuje kako se njegova vrednost menja sa $\lambda$. I ovde je na x-osi $-\log(\lambda)$: levo, pri najjačoj kazni, svi koeficijenti su nula, a kako se ide udesno i kazna slabi, koeficijenti se jedan po jedan „uključuju“ (odvajaju od nule). Koeficijenti koji se uključuju prvi, odnosno ostaju različiti od nule i pri jakoj kazni, pripadaju najvažnijim prediktorima.
+
+```{r}
+koef_lasso <- coef(cv_lasso, s = "lambda.min")
+sum(koef_lasso == 0)
+```
+
+Pri izabranoj vrednosti $\lambda$ Lasso nije na nulu postavio nijedan koeficijent. Sve promenljive, uključujući potrošnju goriva i kilometre po godini, Lasso je zadržao. To potvrđuje odluke iz selekcije promenljivih: među izabranim prediktorima nema nepotrebnih.
+
+Pošto je izabrana kazna skoro nula, Ridge i Lasso su ovde praktično isti kao linearni model M4, koji sadrži iste prediktore bez kvadrata i sinergija. Lasso može samo da smanji ili izbaci koeficijente prediktora koje dobije, ali ne može sam da otkrije zakrivljenu vezu sa snagom ili sinergiju starosti i tipa menjača, koje smo u model M5 uveli na osnovu grafika i domenskog znanja. Da li to modelu M5 donosi prednost, videćemo u poređenju svih modela na test skupu.
+
+
+## Random forest
+
+### Stablo odlučivanja kao osnova
+
+Random forest i XGBoost su modeli sastavljeni od mnogo stabala odlučivanja, pa prvo ukratko objašnjavamo šta je jedno stablo. Stablo odlučivanja deli automobile u grupe postavljanjem niza pitanja, na primer „da li je starost veća od 7 godina?“, pa zatim „da li je snaga veća od 87 bhp?“. Na svakom koraku bira se pitanje koje automobile deli na dve grupe sa što sličnijim cenama. Predviđena cena automobila je prosečna cena automobila iz poslednje grupe (lista) u koju on upada. Stablo ne pretpostavlja linearnu vezu, pa samo pronalazi nelinearnosti i sinergije između promenljivih. Mana jednog stabla je što je nestabilno: mala promena podataka može da promeni celo stablo, pa su i predviđanja nepouzdana.
+
+### Ideja random foresta
+
+Random forest rešava nestabilnost jednog stabla tako što pravi veliki broj stabala (podrazumevano 500) i kao predviđanje uzima prosek njihovih predviđanja. Da bi se stabla međusobno razlikovala, uvode se dva izvora slučajnosti:
+
+- svako stablo se uči na slučajnom uzorku trening skupa, izvučenom sa ponavljanjem (bootstrap uzorak),
+- pri svakom grananju razmatra se samo slučajno izabran deo prediktora (podrazumevano trećina, kod nas 4 od 13).
+
+Pojedinačna stabla greše, ali na različite načine, pa se pri usrednjavanju greške delimično poništavaju. Ovaj princip se naziva bagging.
+
+Random forest ima i ugrađenu procenu greške. Svaki bootstrap uzorak sadrži oko dve trećine automobila iz trening skupa, a preostala trećina (out-of-bag, OOB) nije korišćena za učenje tog stabla. Za svaki automobil predviđanje se računa samo pomoću stabala koja ga nisu videla, pa OOB greška ima istu ulogu kao greška unakrsne validacije, bez dodatnog računanja.
+
+```{r}
+library(randomForest)
+
+set.seed(123)
+rf <- randomForest(log_price ~ ., data = trening, importance = TRUE)
+rf
+
+sqrt(rf$mse[500])
+```
+
+Modelu dajemo sve prediktore, isto kao Ridge i Lasso modelima, a argument `importance = TRUE` traži da se izračuna važnost promenljivih. Ispis pokazuje da je napravljeno 500 stabala i da se pri svakom grananju razmatraju 4 promenljive. Vrednost `Mean of squared residuals` je OOB srednja kvadratna greška, a njen koren, OOB RMSE, iznosi 0,207. Model objašnjava oko 92% varijabilnosti log cene (`% Var explained`). Vektor `rf$mse` sadrži OOB grešku posle svakog dodatog stabla, pa `rf$mse[500]` daje grešku celog modela.
+
+OOB RMSE random foresta (0,207) je manji od greške unakrsne validacije Lasso modela (0,229), pa očekujemo da će random forest biti tačniji od linearnih modela i na test skupu.
+
+### Važnost promenljivih
+
+```{r rf-vaznost, fig.height=4}
+varImpPlot(rf, type = 1, main = "Važnost promenljivih (random forest)")
+```
+
+Važnost promenljive (`%IncMSE`) meri koliko se greška modela poveća kada se vrednosti te promenljive nasumično ispremeštaju među automobilima. Ako je promenljiva važna, model posle mešanja greši mnogo više, a ako nije, greška se skoro ne menja. Argument `type = 1` bira upravo ovu meru.
+
+Starost je ubedljivo najvažnija promenljiva, sa dvostruko većom važnošću od sledeće. Slede model, marka, snaga i obrtni moment, koje imaju sličnu važnost, a zatim potrošnja i pređeni kilometri. Najmanje su važni vrsta prodavca, vrsta goriva i tip menjača, čiju informaciju model delom dobija iz drugih promenljivih (npr. menjača iz snage i modela). Promenljiva `km_po_godini`, koju smo napravili u feature engineering-u, nalazi se u donjoj polovini: korisna je, ali manje od pređenih kilometara i starosti, iz kojih je izvedena. Redosled najvažnijih promenljivih se slaže sa multivarijantnom analizom i Lasso modelom.
+
+## XGBoost
+
+XGBoost (Extreme Gradient Boosting) takođe pravi mnogo stabala, ali na drugačiji način. Random forest pravi stabla nezavisno jedno od drugog i usrednjava ih, a XGBoost ih pravi redom: svako novo stablo uči se na greškama (rezidualima) dosadašnjih stabala i pokušava da ih ispravi. Konačno predviđanje je zbir doprinosa svih stabala. Ovaj princip se naziva boosting.
+
+Najvažniji parametri su:
+
+- `max_depth` – najveća dubina svakog stabla (koristimo 6, podrazumevanu vrednost),
+- `eta` – stopa učenja, odnosno koliki deo ispravke svako novo stablo donosi (koristimo 0,1); manja stopa znači sporije, ali stabilnije učenje,
+- broj stabala (`nrounds`) – ako ih je premalo, model ne nauči dovoljno, a ako ih je previše, model počinje da uči šum iz trening skupa.
+
+Dubinu i stopu učenja držimo na uobičajenim vrednostima, a broj stabala biramo 10-strukom unakrsnom validacijom funkcijom `xgb.cv`. Učenje se zaustavlja kada se greška unakrsne validacije ne smanji 20 stabala zaredom (`early_stopping_rounds = 20`). XGBoost, kao i `glmnet`, radi sa matricom, pa koristimo istu matricu `x_trening` kao za Ridge i Lasso.
+
+```{r}
+library(xgboost)
+
+d_trening <- xgb.DMatrix(x_trening, label = y_trening)
+parametri <- list(objective = "reg:squarederror", max_depth = 6, eta = 0.1)
+
+set.seed(123)
+cv_xgb <- xgb.cv(params = parametri, data = d_trening, nrounds = 2000,
+                 nfold = 10, early_stopping_rounds = 20, verbose = 0)
+
+broj_stabala <- cv_xgb$early_stop$best_iteration
+broj_stabala
+cv_xgb$evaluation_log[broj_stabala, ]
+```
+
+Funkcija `xgb.DMatrix` spaja matricu prediktora i ciljnu promenljivu u oblik koji XGBoost koristi, a `objective = "reg:squarederror"` označava regresiju sa kvadratnom greškom. Najmanja greška unakrsne validacije dobija se sa 128 stabala: RMSE na delovima koji nisu korišćeni za učenje (`test_rmse_mean`) je 0,210, slično kao OOB greška random foresta. Greška na delovima korišćenim za učenje (`train_rmse_mean`) je manja, jer model te automobile već poznaje.
+
+```{r}
+xgb_model <- xgb.train(params = parametri, data = d_trening,
+                       nrounds = broj_stabala, verbose = 0)
+```
+
+Konačan model učimo na celom trening skupu sa izabranim brojem stabala.
+
+```{r xgb-vaznost, fig.height=4}
+vaznost_xgb <- xgb.importance(model = xgb_model)
+xgb.plot.importance(vaznost_xgb, top_n = 10,
+                    main = "Važnost promenljivih (XGBoost)")
+```
+
+XGBoost meri važnost promenljive kao ukupno smanjenje greške u svim grananjima po toj promenljivoj (`Gain`), podeljeno ukupnim smanjenjem greške, pa se važnosti svih promenljivih sabiraju u 1. Pošto radi sa matricom, svaka kategorija (npr. `brandTata`) ima posebnu važnost. Prikazujemo 10 najvažnijih.
+
+Najvažnije su starost (oko 48% ukupnog smanjenja greške), snaga (25%) i obrtni moment (17%), koje zajedno daju 90% ukupne važnosti. Sve ostale promenljive imaju po manje od 2%. Od kategorija se među 10 najvažnijih nalaze marka Tata (jeftinija marka), manuelni menjač i model Toyota Innova, a na poslednjem mestu je `km_po_godini`. XGBoost i random forest se slažu da je starost najvažnija, a snaga i obrtni moment među najvažnijima. Razlika je u tome što kod XGBoost-a marka i model izgledaju manje važni, jer je njihova važnost raspodeljena na mnogo pojedinačnih kategorija.
+
+## Poređenje modela na test skupu
+
+Sada, prvi i jedini put, koristimo test skup. Na njemu poredimo šest modela: naivni baseline (M0), najbolji linearni model (M5), Ridge, Lasso, random forest i XGBoost. Pošto test automobile nijedan model nije video tokom učenja ni izbora podešavanja, ovo je poštena procena kako bi modeli radili na novim automobilima.
+
+### Metrike
+
+Greške merimo na dva načina. Na logaritamskoj skali, na kojoj su modeli učili, računamo:
+
+- **RMSE** (koren srednje kvadratne greške) – kvadriranjem više kažnjava velike greške,
+- **MAE** (srednja apsolutna greška) – prosečna veličina greške,
+- **$R^2$** – udeo varijabilnosti log cene u test skupu koji model objašnjava.
+
+Pošto je greška na logaritamskoj skali teška za tumačenje, predviđanja vraćamo u rupije funkcijom `exp()` i računamo i RMSE i MAE u rupijama, kao i **MAPE** (srednju apsolutnu procentualnu grešku), koja pokazuje za koliko procenata model u proseku greši u odnosu na stvarnu cenu.
+
+```{r}
+metrike <- function(stvarno, predvidjeno) {
+  c(RMSE = sqrt(mean((stvarno - predvidjeno)^2)),
+    MAE = mean(abs(stvarno - predvidjeno)),
+    R2 = 1 - sum((stvarno - predvidjeno)^2) / sum((stvarno - mean(stvarno))^2),
+    RMSE_rupije = sqrt(mean((exp(stvarno) - exp(predvidjeno))^2)),
+    MAE_rupije = mean(abs(exp(stvarno) - exp(predvidjeno))),
+    MAPE = mean(abs(exp(stvarno) - exp(predvidjeno)) / exp(stvarno)) * 100)
+}
+```
+
+Funkcija `metrike` prima stvarne i predviđene log cene i vraća svih šest metrika, pa formule ne moramo da ponavljamo za svaki model. Prve tri metrike se računaju na log skali, a poslednje tri posle vraćanja u rupije funkcijom `exp()`.
+
+### Predviđanja i rezultati
+
+```{r}
+pred_m0 <- predict(m0, newdata = test)
+pred_m5 <- predict(m5, newdata = test)
+pred_ridge <- as.numeric(predict(cv_ridge, newx = x_test, s = "lambda.min"))
+pred_lasso <- as.numeric(predict(cv_lasso, newx = x_test, s = "lambda.min"))
+pred_rf <- predict(rf, newdata = test)
+pred_xgb <- predict(xgb_model, x_test)
+
+rezultati <- rbind(M0 = metrike(test$log_price, pred_m0),
+                   M5 = metrike(test$log_price, pred_m5),
+                   Ridge = metrike(test$log_price, pred_ridge),
+                   Lasso = metrike(test$log_price, pred_lasso),
+                   RandomForest = metrike(test$log_price, pred_rf),
+                   XGBoost = metrike(test$log_price, pred_xgb))
+round(rezultati, 3)
+```
+
+Linearni modeli, Ridge i Lasso predviđaju pomoću formule, a random forest i XGBoost pomoću stabala. Ridge, Lasso i XGBoost dobijaju matricu `x_test`, a ostali modeli tabelu `test`. Argument `s = "lambda.min"` bira izabranu vrednost $\lambda$. Funkcija `rbind` spaja rezultate svih modela u jednu tabelu, red po red.
+
+```{r bar-test-rmse, fig.height=3}
+poredjenje_test <- data.frame(model = rownames(rezultati),
+                              RMSE = round(rezultati[, "RMSE"], 3))
+
+ggplot(poredjenje_test, aes(x = reorder(model, RMSE), y = RMSE)) +
+  geom_col(fill = "steelblue") +
+  geom_text(aes(label = RMSE), vjust = -0.3, size = 3) +
+  labs(x = "Model", y = "RMSE (log skala)", title = "RMSE modela na test skupu")
+```
+
+Funkcija `reorder(model, RMSE)` ređa modele od najmanje do najveće greške.
+
+Svi modeli su daleko bolji od naivnog baseline modela: baseline greši u proseku za oko 73% cene (MAPE), a ostali modeli za 15–17%. Rezultati se mogu podeliti u dve grupe:
+
+- **Linearni modeli** (M5, Ridge, Lasso) imaju RMSE oko 0,22–0,23 i objašnjavaju oko 91% varijabilnosti log cene. Model M5 je malo bolji od Ridge i Lasso modela, koji su dobili iste prediktore, ali bez kvadrata i sinergije. To potvrđuje da su nelinearni članovi, koje smo uveli na osnovu grafika, poboljšali model i na neviđenim podacima.
+- **Modeli zasnovani na stablima** (random forest i XGBoost) su najbolji, sa RMSE oko 0,21, $R^2 \approx 0,92$ i MAPE oko 15,5%. Oni sami pronalaze nelinearnosti i sinergije između svih promenljivih, a ne samo one koje smo mi ručno dodali.
+
+Random forest i XGBoost su gotovo izjednačeni: random forest ima nešto manji RMSE na log skali, a XGBoost nešto manje greške u rupijama. Razlike su toliko male da ih ne smatramo bitnim. Kao najbolji model biramo **random forest**, jer ima najmanju grešku na log skali, na kojoj su modeli učili, i jednostavniji je za podešavanje. Random forest u proseku greši za oko 75.000 rupija (MAE), odnosno oko 15,5% cene, dok je medijana cene u test skupu 415.000 rupija.
+
+Greške na test skupu su veoma bliske procenama iz unakrsne validacije i OOB greške (npr. 0,209 prema OOB 0,207 kod random foresta), pa nijedan model nije prenaučen.
+
+### Stvarne i predviđene cene
+
+```{r scatter-test-rf, fig.height=3.5}
+ggplot(data.frame(stvarno = test$log_price, predvidjeno = pred_rf),
+       aes(x = stvarno, y = predvidjeno)) +
+  geom_point(alpha = 0.3, color = "steelblue") +
+  geom_abline(intercept = 0, slope = 1, color = "red") +
+  labs(x = "Stvarna log cena", y = "Predviđena log cena",
+       title = "Random forest: stvarne i predviđene cene (test skup)")
+```
+
+Crvena prava $y = x$ predstavlja savršeno predviđanje. Tačke su raspoređene uz pravu u celom opsegu cena. Na krajevima se ipak vidi blago odstupanje: kod najjeftinijih automobila tačke su uglavnom iznad prave (model precenjuje cenu), a kod najskupljih ispod prave (model potcenjuje cenu). Ovo je tipično za modele koji usrednjavaju: predviđanja za ekstremne automobile „povlače“ se ka prosečnoj ceni, jer takvih automobila ima malo u trening skupu.
+
+Da bismo videli gde model najviše greši, izdvajamo šest automobila sa najvećom greškom u rupijama.
+
+```{r}
+greska <- abs(exp(test$log_price) - exp(pred_rf))
+najvece <- order(greska, decreasing = TRUE)[1:6]
+
+data.frame(marka = test$brand[najvece], model = test$model[najvece],
+           starost = test$starost[najvece],
+           stvarna_cena = round(exp(test$log_price[najvece])),
+           predvidjena_cena = round(exp(pred_rf[najvece])))
+```
+
+Funkcija `order(greska, decreasing = TRUE)` vraća redne brojeve automobila poređane od najveće do najmanje greške, a `[1:6]` uzima prvih šest.
+
+Najveće greške su kod skupih automobila, pre svega luksuznih marki (Audi, BMW, Mercedes-Benz) i uglavnom skoro novih, čiju cenu model potcenjuje za 0,8 do 2,5 miliona rupija. Svi ovi automobili spadaju u kategoriju modela „Ostalo“, jer su njihovi modeli retki u podacima. Luksuznih automobila ima malo (oko 2%), pa model nema dovoljno primera da nauči njihove visoke cene, a unutar luksuznih marki postoje veoma različiti modeli (npr. BMW serije 3 i BMW X7). Ovo je glavno ograničenje modela: najpouzdaniji je za najčešće, jeftinije automobile, a najmanje pouzdan za retke i skupe.
+
+# Zaključak
+
+Cilj rada bio je da na osnovu karakteristika polovnog automobila predvidimo njegovu prodajnu cenu. Koristili smo podatke sa indijskog sajta CarDekho o 8128 automobila, od kojih je posle pripreme ostalo 6718.
+
+**Priprema podataka.** Uklonili smo duplikate, tekstualne kolone sa mernim jedinicama (potrošnja, zapremina, snaga) pretvorili u brojeve, a obrtni moment, koji je bio zapisan u različitim jedinicama, sveli na Nm. Nelogične vrednosti (nulta potrošnja i snaga, kilometraža veća od milion) pretvorili smo u nedostajuće, automobile bez ijednog tehničkog podatka uklonili, a preostale nedostajuće vrednosti popunili medijanom po vrsti goriva.
+
+**Analiza podataka.** Cena je jako asimetrična udesno i nema normalnu raspodelu, pa smo kao ciljnu promenljivu koristili njen logaritam, a za statističke testove neparametarske testove. Najjače veze sa cenom imaju starost automobila (negativna) i snaga i obrtni moment motora (pozitivne). Svi testovi su pokazali statistički značajnu povezanost prediktora sa cenom, uz napomenu da je veza sa potrošnjom goriva, iako značajna, zanemarljivo slaba. Videli smo i da su neke veze delom posledica drugih promenljivih, na primer razlika u ceni prema broju vlasnika delom potiče od starosti.
+
+**Feature engineering i selekcija.** Najkorisnije nove promenljive bile su starost, marka i model automobila izdvojeni iz naziva. Promenljiva kilometri po godini, za koju smo očekivali da će meriti istrošenost automobila, pokazala se kao slabija od promenljivih iz kojih je izvedena. Zbog multikolinearnosti smo izbacili zapreminu motora, jer je bila jako povezana sa snagom i obrtnim momentom, a najslabije povezana sa cenom.
+
+**Modeli.** Linearni model smo gradili postepeno i najveći doprinos su dale starost, tehničke karakteristike i marka sa modelom. Kvadrati starosti i snage i sinergija starosti i tipa menjača dodatno su poboljšali model, dok sinergija kilometraže i vrste goriva, iako logična, nije donela poboljšanje. Ridge i Lasso regresija izabrale su skoro nultu kaznu, što pokazuje da linearni model nije prenaučen. Na test skupu najbolji rezultat su dali random forest i XGBoost, sa $R^2 \approx 0,92$ i prosečnom greškom od oko 15,5% cene, dok su linearni modeli imali grešku oko 17%. Kao najbolji model izabrali smo random forest. Svi modeli su se složili da su starost, snaga i obrtni moment najvažniji za predviđanje cene.
+
+**Ograničenja.** Modeli najviše greše kod retkih i skupih automobila, pre svega skoro novih luksuznih automobila, čiju cenu potcenjuju. Takvih automobila ima malo u podacima, a mnogi pripadaju retkim modelima. Pored toga, podaci ne sadrže informacije koje bitno utiču na cenu, kao što su stanje automobila, oprema i lokacija prodaje, a podaci se odnose na indijsko tržište 2020. godine, pa zaključci ne moraju važiti za druga tržišta.
+
+**Mogući nastavak rada.** Model bi se mogao poboljšati prikupljanjem više podataka o skupim automobilima, korišćenjem detaljnijih informacija iz naziva automobila (npr. nivo opreme), dodavanjem podataka o stanju automobila i podešavanjem parametara random foresta i XGBoost modela.
+
+# Literatura
+
+1. Birla, N. i dr. *Vehicle dataset* (CarDekho). Kaggle. https://www.kaggle.com/datasets/nehalbirla/vehicle-dataset-from-cardekho
+2. James, G., Witten, D., Hastie, T., Tibshirani, R. (2021). *An Introduction to Statistical Learning with Applications in R*, 2. izdanje. Springer.
+3. Wickham, H. i dr. (2019). Welcome to the tidyverse. *Journal of Open Source Software*, 4(43), 1686.
+4. Fox, J., Weisberg, S. (2019). *An R Companion to Applied Regression*, 3. izdanje. Sage. (paket `car`)
+5. Hoerl, A. E., Kennard, R. W. (1970). Ridge Regression: Biased Estimation for Nonorthogonal Problems. *Technometrics*, 12(1), 55–67.
+6. Tibshirani, R. (1996). Regression Shrinkage and Selection via the Lasso. *Journal of the Royal Statistical Society: Series B*, 58(1), 267–288.
+7. Friedman, J., Hastie, T., Tibshirani, R. (2010). Regularization Paths for Generalized Linear Models via Coordinate Descent. *Journal of Statistical Software*, 33(1), 1–22. (paket `glmnet`)
+8. Breiman, L. (2001). Random Forests. *Machine Learning*, 45(1), 5–32.
+9. Liaw, A., Wiener, M. (2002). Classification and Regression by randomForest. *R News*, 2(3), 18–22. (paket `randomForest`)
