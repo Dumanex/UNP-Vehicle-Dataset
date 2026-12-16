@@ -17,7 +17,7 @@ knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
 
 # Predstavljanje problema
 
-Cena polovnog automobila zavisi od mnogo faktora: starosti, pređenih kilometara, jačine motora, vrste goriva, broja prethodnih vlasnika i slično. Kupcu i prodavcu je korisno da unapred mogu da procene realnu cenu automobila.
+Cena polovnog automobila zavisi od mnogo različitih faktora. Kupcu i prodavcu je korisno da unapred mogu da procene realnu cenu automobila.
 
 Naš cilj je da na osnovu karakteristika automobila **predvidimo njegovu prodajnu cenu** (kolona `selling_price`). Pošto je ciljna promenljiva neprekidna (iznos novca), u pitanju je **problem regresije**.
 
@@ -37,7 +37,7 @@ Zatim učitavamo skup podataka. Prazna polja u fajlu odmah označavamo kao nedos
 dataset <- read.csv("data/Car details v3.csv", na.strings = c("", "NA"))
 ```
 
-Funkcijom `dim()` proveravamo dimenzije skupa. On sadrži 8128 redova (automobila) i 13 kolona (obeležja):
+Funkcijom `dim()` proveravamo dimenzije skupa. On sadrži 8128 redova (automobila) i 13 kolona (karakteristika):
 
 ```{r}
 dim(dataset)
@@ -81,7 +81,7 @@ Nedostajuće vrednosti postoje samo u kolonama `mileage`, `engine`, `max_power`,
 
 # Priprema podataka
 
-Pre analize i pravljenja modela podatke moramo da sredimo: da uklonimo ponovljene redove, pretvorimo tekstualne kolone u brojeve, pronađemo nelogične vrednosti i rešimo nedostajuće vrednosti. Model je dobar onoliko koliko su dobri podaci na kojima uči.
+Pre analize i pravljenja modela podatke moramo da sredimo: da uklonimo ponovljene redove, pretvorimo tekstualne kolone u brojeve, pronađemo nelogične vrednosti i rešimo nedostajuće vrednosti.
 
 ## Duplikati
 
@@ -203,7 +203,7 @@ ggplot(dataset, aes(x = km_driven)) +
   theme(axis.text.y = element_blank(), axis.ticks.y = element_blank())
 ```
 
-Pravougaonik (kutija) obuhvata srednjih 50% automobila, a linija u njemu je medijana. Tačke desno od kutije su vrednosti koje znatno odstupaju od ostalih. Većina automobila je prešla manje od 200.000 km, dok su dve tačke krajnje desno (preko milion km) izrazito udaljene od svih ostalih. One su najverovatnije greške pri unosu.
+Pravougaonik obuhvata srednjih 50% automobila, a linija u njemu je medijana. Tačke desno od kutije su vrednosti koje znatno odstupaju od ostalih. Većina automobila je prešla manje od 200.000 km, dok su dve tačke krajnje desno (preko milion km) izrazito udaljene od svih ostalih. One su najverovatnije greške pri unosu.
 
 Nelogične vrednosti ne brišemo zajedno sa celim redom, jer su ostale kolone tog automobila ispravne. Umesto toga ih menjamo u `NA`, pa ćemo ih u sledećem koraku popuniti zajedno sa ostalim nedostajućim vrednostima:
 
@@ -279,7 +279,7 @@ Posle pripreme skup ima 6718 automobila i 13 kolona, bez nedostajućih vrednosti
 
 # Univarijantna analiza
 
-U univarijantnoj analizi posmatramo **svaku promenljivu posebno**: koje vrednosti uzima, oko koje vrednosti se grupiše, koliko su vrednosti raspršene i da li je raspodela simetrična. Za numeričke promenljive koristimo histogram, a za kategorijske stubičasti grafik (barplot). Zaključci iz ovog dela će nam pomoći da odlučimo koje nove promenljive treba napraviti i koje statističke testove možemo da koristimo.
+U univarijantnoj analizi posmatramo **svaku promenljivu posebno**: koje vrednosti uzima, oko koje vrednosti se grupiše, koliko su vrednosti raspršene i da li je raspodela simetrična. Za numeričke promenljive koristimo histogram, a za kategorijske barplot. Zaključci iz ovog dela će nam pomoći da odlučimo koje nove promenljive treba napraviti i koje statističke testove možemo da koristimo.
 
 ## Numeričke promenljive
 
@@ -289,6 +289,7 @@ Počinjemo od ciljne promenljive, jer nju predviđamo:
 
 ```{r}
 summary(dataset$selling_price)
+mean(dataset$selling_price < 1000000)
 ```
 
 ```{r hist-cena, fig.height=3}
@@ -312,7 +313,11 @@ P-vrednost je manja od 0,05, pa odbacujemo nultu hipotezu: **cena nema normalnu 
 
 ### Godina proizvodnje (year)
 
-Godina je ceo broj sa malim brojem različitih vrednosti, pa umesto histograma koristimo stubičasti grafik, sa po jednim stubićem za svaku godinu:
+Godina je ceo broj sa malim brojem različitih vrednosti, pa umesto histograma koristimo barplot, sa po jednim stubićem za svaku godinu:
+
+```{r}
+summary(dataset$year)
+```
 
 ```{r bar-godina, fig.height=3}
 ggplot(dataset, aes(x = year)) +
@@ -321,10 +326,16 @@ ggplot(dataset, aes(x = year)) +
        title = "Broj automobila po godini proizvodnje")
 ```
 
-Većina automobila je proizvedena između 2011. i 2017. godine (to je raspon od prvog do trećeg kvartila), a medijana je 2014. Starijih automobila ima sve manje što idemo unazad, dok automobila iz 2020. ima malo jer su podaci prikupljeni te godine. Raspodela je asimetrična ulevo: rep se pruža prema starijim godinama.
+Polovina automobila je proizvedena između 2011. i 2017. godine (prvi i treći kvartil), a medijana je 2014. Starijih automobila ima sve manje što idemo unazad, dok automobila iz 2020. ima malo jer su podaci prikupljeni te godine. Raspodela je asimetrična ulevo: rep se pruža prema starijim godinama.
 
 ### Pređeni kilometri (km_driven)
 
+```{r}
+summary(dataset$km_driven)
+```
+```{r}
+dataset[dataset$km_driven > 300000, c("name", "year", "km_driven", "fuel")]
+```
 ```{r hist-km, fig.height=3}
 ggplot(dataset, aes(x = km_driven)) +
   geom_histogram(bins = 40, fill = "steelblue", color = "white") +
@@ -333,9 +344,13 @@ ggplot(dataset, aes(x = km_driven)) +
        title = "Raspodela pređenih kilometara")
 ```
 
-Posle uklanjanja nerealnih vrednosti, većina automobila ima između 38.000 i 100.000 pređenih kilometara, a medijana je oko 68.000 km. Raspodela je asimetrična udesno: postoji mali broj automobila sa veoma velikom kilometražom, do oko 577.000 km.
+Posle uklanjanja nerealnih vrednosti, polovina automobila ima između 38.000 i 100.000 pređenih kilometara, a medijana je oko 68.000 km. Raspodela je asimetrična udesno: postoji mali broj automobila sa veoma velikom kilometražom, do oko 577.000 km.
 
 ### Potrošnja goriva (mileage)
+
+```{r}
+summary(dataset$mileage)
+```
 
 ```{r hist-mileage, fig.height=3}
 ggplot(dataset, aes(x = mileage)) +
@@ -344,9 +359,17 @@ ggplot(dataset, aes(x = mileage)) +
        title = "Raspodela potrošnje goriva")
 ```
 
+```{r}
+dataset[dataset$mileage > 30, c("name", "fuel", "mileage")]
+```
+
 Ovo je jedina tehnička promenljiva čija je raspodela približno simetrična. Vrednosti su grupisane oko 19 km po litru, a prosek (19,5) i medijana (19,4) su skoro jednaki. Vrednosti iznad 30 ima samo 8 automobila. Sedam od njih su mali automobili na CNG, kod kojih je potrošnja izražena u km/kg, a jedan je Volvo XC90 T8, hibridni automobil sa električnim motorom, pa je njegova potrošnja goriva realno vrlo mala.
 
 ### Zapremina motora (engine)
+
+```{r}
+summary(dataset$engine)
+```
 
 ```{r hist-engine, fig.height=3}
 ggplot(dataset, aes(x = engine)) +
@@ -355,9 +378,18 @@ ggplot(dataset, aes(x = engine)) +
        title = "Raspodela zapremine motora")
 ```
 
-Histogram nema jedan glatki „brežuljak“, već nekoliko izraženih stubića. Razlog je to što proizvođači koriste mali broj standardnih motora, pa mnogo automobila ima potpuno istu zapreminu. Najčešće su 1248 CC i 1197 CC, koje se nalaze u popularnim malim automobilima. Većina motora je između 1000 i 1500 CC, a manji broj velikih motora (preko 2000 CC) pripada SUV vozilima i luksuznim automobilima.
+```{r}
+head(sort(table(dataset$engine), decreasing = TRUE), 5)
+mean(dataset$engine >= 1000 & dataset$engine <= 1500)
+```
+
+Na histogramu se izdvaja nekoliko pojedinačnih stubića koji su znatno viši od ostalih. Razlog je to što proizvođači koriste mali broj standardnih motora, pa mnogo automobila ima istu zapreminu. Najčešće su 1248 CC i 1197 CC, koje imaju popularni mali automobili. Oko 59% motora je između 1000 i 1500 CC, dok veliki motori (preko 2000 CC) uglavnom pripadaju SUV vozilima i luksuznim automobilima.
 
 ### Snaga motora (max_power)
+
+```{r}
+summary(dataset$max_power)
+```
 
 ```{r hist-power, fig.height=3}
 ggplot(dataset, aes(x = max_power)) +
@@ -366,9 +398,13 @@ ggplot(dataset, aes(x = max_power)) +
        title = "Raspodela snage motora")
 ```
 
-Većina automobila ima između 67 i 100 konjskih snaga, a medijana je oko 82. Raspodela je asimetrična udesno, sa malim brojem veoma jakih automobila (do 400 bhp). Na osnovu domenskog znanja očekujemo da jači automobili budu skuplji. Ipak, histogram prikazuje samo jednu promenljivu i ne može da pokaže vezu sa cenom. Tu vezu ćemo proveriti u multivarijantnoj analizi, pomoću dijagrama rasejanja i korelacije.
+Polovina automobila ima između 67 i 100 konjskih snaga, a medijana je oko 82. Raspodela je asimetrična udesno, sa malim brojem veoma jakih automobila (do 400 bhp). Na osnovu domenskog znanja očekujemo da jači automobili budu skuplji. Ipak, histogram prikazuje samo jednu promenljivu i ne može da pokaže vezu sa cenom. Tu vezu ćemo proveriti u multivarijantnoj analizi, pomoću scatter plot dijagrama i korelacije.
 
 ### Obrtni moment (torque)
+
+```{r}
+summary(dataset$torque)
+```
 
 ```{r hist-torque, fig.height=3}
 ggplot(dataset, aes(x = torque)) +
@@ -377,7 +413,18 @@ ggplot(dataset, aes(x = torque)) +
        title = "Raspodela obrtnog momenta")
 ```
 
-Raspodela je asimetrična udesno i ima dva vrha. Prvi, širi vrh je između 70 i 150 Nm, a drugi, veoma izražen vrh je na 200 Nm. Razlog je vrsta goriva: dizel motori imaju veći obrtni moment od benzinskih (medijana 200 Nm kod dizela, a 109 Nm kod benzina), a mnogo popularnih dizel automobila ima tačno 200 Nm.
+Raspodela je asimetrična udesno i ima dva vrha. Prvi, širi vrh je između 70 i 150 Nm, a drugi, veoma izražen vrh je na 200 Nm. Pretpostavljamo da je razlog vrsta goriva, pa isti histogram bojimo prema vrsti goriva i računamo medijanu obrtnog momenta za svaku vrstu:
+
+```{r hist-torque-gorivo, fig.height=3}
+ggplot(dataset, aes(x = torque, fill = fuel)) +
+  geom_histogram(bins = 40, color = "white") +
+  labs(x = "Obrtni moment (Nm)", y = "Broj automobila", fill = "Gorivo",
+       title = "Raspodela obrtnog momenta prema vrsti goriva")
+
+tapply(dataset$torque, dataset$fuel, median)
+```
+
+Grafik potvrđuje pretpostavku: benzinski automobili čine skoro ceo prvi vrh, a drugi vrh i dugačak rep udesno pripadaju dizel automobilima. Medijana obrtnog momenta je 200 Nm kod dizela i 109 Nm kod benzina, dok je najmanja medijana od oko 80Nm kod automobila na CNG i LPG.
 
 ### Broj sedišta (seats)
 
@@ -386,6 +433,10 @@ ggplot(dataset, aes(x = factor(seats))) +
   geom_bar(fill = "steelblue") +
   labs(x = "Broj sedišta", y = "Broj automobila",
        title = "Broj automobila prema broju sedišta")
+```
+
+```{r}
+round(prop.table(table(dataset$seats)) * 100, 1)
 ```
 
 Broj sedišta pretvaramo u kategoriju funkcijom `factor()` samo za ovaj grafik, kako bi svaki broj sedišta imao svoj stubić. Ogromna većina automobila ima 5 sedišta (oko 78%), a sledeći po učestalosti su automobili sa 7 sedišta (oko 14%), što su uglavnom SUV i porodična vozila. Ostale vrednosti (2, 4, 6, 8, 9, 10 i 14 sedišta) su retke.
