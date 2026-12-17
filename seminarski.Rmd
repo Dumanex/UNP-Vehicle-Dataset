@@ -506,19 +506,14 @@ ggplot(dataset, aes(x = owner)) +
 
 Najviše automobila prodaje prvi vlasnik (62,2%), zatim drugi (28,1%), dok su treći i četvrti ili kasniji vlasnik ređi. Kategorija „Test Drive Car“ ima samo 5 automobila (0,1%), što je premalo da bi se iz nje izvlačili pouzdani zaključci.
 
-## Zaključak univarijantne analize
-
-- Ciljna promenljiva `selling_price` nema normalnu raspodelu i jako je asimetrična udesno. Zato ćemo je transformisati logaritmom, a za poređenje grupa koristiti neparametarske testove.
-- Većina numeričkih promenljivih (`km_driven`, `max_power`, `torque`, `engine`) je takođe asimetrična udesno. Približno simetrična je samo potrošnja goriva (`mileage`).
-- Kod kategorijskih promenljivih postoje kategorije sa veoma malo automobila: CNG i LPG, Trustmark Dealer i Test Drive Car. O njima ćemo voditi računa u nastavku.
 
 # Feature engineering
 
-Feature engineering je pravljenje novih promenljivih i prilagođavanje postojećih, tako da modeli lakše uoče zakonitosti u podacima. U ovom poglavlju koristimo zaključke univarijantne analize i domensko znanje o automobilima.
+Sada prelazimo na feature engineering odnosno pravljenje novih promenljivih i prilagođavanje postojećih. Cilj nam je da modeli lakše uoče neke nove obrasce u podacima. U ovom poglavlju ćemo koristiti zaključke univarijantne analize kao i domensko znanje o automobilima.
 
 ## Starost automobila
 
-Godina proizvodnje sama po sebi nije intuitivna mera: za cenu je bitno koliko je automobil star u trenutku prodaje. Podaci su prikupljeni 2020. godine (najnoviji automobili su iz 2020), pa starost računamo kao razliku između 2020. i godine proizvodnje.
+Godina proizvodnje sama po sebi nije intuitivna mera. Za cenu je bitno koliko je automobil star u trenutku prodaje. Podaci su prikupljeni 2020. godine (najnoviji automobili su iz 2020), pa starost računamo kao razliku između 2020. i godine proizvodnje.
 
 ```{r}
 dataset$starost <- 2020 - dataset$year
@@ -538,7 +533,7 @@ Najviše automobila je staro 3 godine (proizvedeni 2017). Sasvim novih automobil
 
 ## Pređeni kilometri po godini
 
-Isti broj pređenih kilometara ne znači isto za stariji i noviji automobil. Na primer, 100.000 km je mnogo za automobil star dve godine, a malo za automobil star 15 godina. Zato pravimo promenljivu koja meri koliko se automobil intenzivno koristio, odnosno prosečan broj kilometara po godini starosti. Starosti dodajemo 1 jer automobili iz 2020. imaju starost 0, a deljenje nulom nije dozvoljeno.
+Isti broj pređenih kilometara ne znači isto za stariji i noviji automobil. Na primer, 100.000 km je mnogo za automobil star 2 godine, a malo za automobil star 15 godina. Zato pravimo promenljivu koja meri koliko se automobil intenzivno koristio, odnosno prosečan broj kilometara po godini starosti. Starosti dodajemo 1 jer automobili iz 2020. imaju starost 0, a deljenje nulom nije dozvoljeno.
 
 ```{r}
 dataset$km_po_godini <- dataset$km_driven / (dataset$starost + 1)
@@ -555,7 +550,7 @@ ggplot(dataset, aes(x = km_po_godini)) +
        title = "Raspodela pređenih kilometara po godini")
 ```
 
-Raspodela je asimetrična udesno: većina automobila pređe do 20.000 km godišnje, a mali broj automobila ima mnogo veće vrednosti. Tih automobila je malo, pa se na histogramu njihovi stubići skoro ne vide. Zato ih prikazujemo boxplotom, na kome je svaka netipična vrednost prikazana kao posebna tačka. Isprekidana crvena linija označava granicu od 40.000 km godišnje.
+Raspodela je asimetrična udesno: većina automobila pređe do 20.000 km godišnje, a mali broj automobila ima mnogo veće vrednosti. Tih automobila je malo, pa se na histogramu njihovi stubići skoro ne vide. Zato ih prikazujemo boxplotom, na kome je svaka netipična vrednost prikazana kao posebna tačka.
 
 ```{r boxplot-km-godina, fig.height=2.5}
 ggplot(dataset, aes(x = km_po_godini)) +
@@ -611,11 +606,11 @@ ggplot(dataset, aes(x = factor(brand, levels = redosled))) +
   labs(x = "Marka", y = "Broj automobila", title = "Broj automobila po marki")
 ```
 
-Najzastupljenija marka je Maruti, sa skoro trećinom svih automobila, a slede Hyundai, Mahindra i Tata. To su jeftinije indijske i korejske marke, što objašnjava zašto je većina cena niska. Luksuzne marke (Mercedes-Benz, BMW, Audi i ostale) zajedno čine oko 2% automobila. Da bi grafik bio pregledniji, marke smo poređali po broju automobila: `sort(table(...))` sortira marke od najmanje do najveće zastupljenosti, a `factor(..., levels = redosled)` zadaje taj redosled kategorija, isto kao kod promenljive `owner`. Funkcija `coord_flip` okreće grafik da bi nazivi bili čitljivi.
+Najzastupljenija marka je Maruti, sa skoro trećinom svih automobila, a slede Hyundai, Mahindra i Tata. To su jeftinije indijske i korejske marke, što objašnjava zašto je većina cena niska. Luksuzne marke (Mercedes-Benz, BMW, Audi i ostale) zajedno čine oko 2% automobila. Da bi grafik bio pregledniji, marke smo poređali po broju automobila: `sort(table(...))` sortira marke od najmanje do najveće zastupljenosti, a `factor(..., levels = redosled)` zadaje taj redosled kategorija, isto kao kod promenljive `owner`. 
 
 ## Model automobila
 
-Marka nije dovoljna da opiše automobil: Toyota Innova i Toyota Etios su ista marka, a Innova je veći i znatno skuplji automobil. Druga reč naziva je model automobila (Swift, Alto, i20, Innova...). Model pravimo spajanjem marke i druge reči naziva, jer različite marke mogu imati modele sa istim imenom.
+Marka nije dovoljna da opiše automobil, na primer Toyota Innova i Toyota Etios su ista marka, a Innova je veći i znatno skuplji automobil. Druga reč naziva je model automobila (Swift, Alto, i20, Innova...). Model pravimo spajanjem marke i druge reči naziva, jer različite marke mogu imati modele sa istim imenom.
 
 ```{r}
 dataset$model <- paste(word(dataset$name, 1), word(dataset$name, 2))
@@ -696,11 +691,6 @@ shapiro.test(sample(dataset$log_price, 5000))
 U poređenju sa histogramom cene pre logaritmovanja, razlika je jasna: posle logaritmovanja raspodela je skoro simetrična, prosek (12,89) i medijana (12,95) su gotovo jednaki, a dugačak rep skupih automobila je nestao. Shapiro-Wilk test i dalje odbacuje normalnost (p < 0,05), jer na ovako velikom uzorku test primećuje i mala odstupanja. Ipak, statistika W je porasla sa 0,58 na 0,99, što pokazuje da je raspodela mnogo bliža normalnoj.
 Predviđenu vrednost logaritma cene lako vraćamo u rupije funkcijom `exp()`.
 
-## Zaključak feature engineering-a
-
-- Napravili smo pet novih promenljivih: `starost`, `km_po_godini`, `brand`, `model` i `log_price`.
-- Retke kategorije promenljivih `owner`, `seller_type` i `fuel` spojili smo sa najsličnijim kategorijama.
-- Kolone `name`, `year` i `selling_price` su sada zamenjene novim promenljivima. Njih ćemo izbaciti u poglavlju o selekciji promenljivih.
 
 # Multivarijantna analiza i statistički testovi
 
@@ -717,7 +707,7 @@ Pošto ni cena ni većina numeričkih promenljivih nemaju normalnu raspodelu, ko
 
 ### Korelaciona matrica
 
-Spearmanov koeficijent korelacije koristimo jer ispitujemo povezanost izmedju numeričkih promenljivih, $\rho$ uzima vrednosti od -1 do 1. Vrednosti blizu 1 znače jaku pozitivnu vezu (kada jedna promenljiva raste, raste i druga), vrednosti blizu -1 jaku negativnu vezu, a vrednosti blizu 0 da monotone veze nema. Korelacije između svih numeričkih promenljivih prikazujemo toplotnom mapom.
+Spearmanov koeficijent korelacije koristimo jer ispitujemo povezanost izmedju numeričkih promenljivih, $\rho$ uzima vrednosti od -1 do 1. Vrednosti blizu 1 znače jaku pozitivnu vezu (kada jedna promenljiva raste, raste i druga), vrednosti blizu -1 jaku negativnu vezu, a vrednosti blizu 0 da monotone veze nema. Korelacije između svih numeričkih promenljivih prikazujemo pomoću heatmap-e.
 
 ```{r}
 numericke <- dataset[, c("log_price", "starost", "km_driven", "km_po_godini",
@@ -751,36 +741,40 @@ Za svaku numeričku promenljivu testiramo hipoteze:
 - **H1:** postoji korelacija ($\rho \neq 0$).
 
 ```{r}
-cor.test(dataset$starost, dataset$log_price, method = "spearman", exact = FALSE)
-cor.test(dataset$km_driven, dataset$log_price, method = "spearman", exact = FALSE)
-cor.test(dataset$km_po_godini, dataset$log_price, method = "spearman", exact = FALSE)
-cor.test(dataset$mileage, dataset$log_price, method = "spearman", exact = FALSE)
-cor.test(dataset$engine, dataset$log_price, method = "spearman", exact = FALSE)
-cor.test(dataset$max_power, dataset$log_price, method = "spearman", exact = FALSE)
-cor.test(dataset$torque, dataset$log_price, method = "spearman", exact = FALSE)
-cor.test(dataset$seats, dataset$log_price, method = "spearman", exact = FALSE)
+(test_starost <- cor.test(dataset$starost, dataset$log_price, method = "spearman", exact = FALSE))
+(test_km <- cor.test(dataset$km_driven, dataset$log_price, method = "spearman", exact = FALSE))
+(test_km_godina <- cor.test(dataset$km_po_godini, dataset$log_price, method = "spearman", exact = FALSE))
+(test_mileage <- cor.test(dataset$mileage, dataset$log_price, method = "spearman", exact = FALSE))
+(test_engine <- cor.test(dataset$engine, dataset$log_price, method = "spearman", exact = FALSE))
+(test_power <- cor.test(dataset$max_power, dataset$log_price, method = "spearman", exact = FALSE))
+(test_torque <- cor.test(dataset$torque, dataset$log_price, method = "spearman", exact = FALSE))
+(test_seats <- cor.test(dataset$seats, dataset$log_price, method = "spearman", exact = FALSE))
 ```
 
-U ispisu svakog testa `rho` je koeficijent korelacije, a `p-value` p-vrednost. Argument `exact = FALSE` znači da se p-vrednost računa približno, jer tačan račun nije moguć kada u podacima postoje iste vrednosti. Rezultate sumiramo u tabeli:
+U ispisu svakog testa `rho` je koeficijent korelacije, a `p-value` p-vrednost. Argument `exact = FALSE` znači da se p-vrednost računa približno, jer tačan račun nije moguć kada u podacima postoje iste vrednosti. Svaki test čuvamo u posebnu promenljivu, a zagrade oko dodele (`(test <- ...)`) obezbeđuju da se rezultat i ispiše. Iz sačuvanih testova zatim pravimo tabelu sa svim rezultatima:
 
-| Promenljiva | $\rho$ | p-vrednost |
-|---|---|---|
-| starost | -0,690 | < 2,2e-16 |
-| km_driven | -0,282 | < 2,2e-16 |
-| km_po_godini | 0,261 | < 2,2e-16 |
-| mileage | 0,025 | 0,041 |
-| engine | 0,482 | < 2,2e-16 |
-| max_power | 0,635 | < 2,2e-16 |
-| torque | 0,616 | < 2,2e-16 |
-| seats | 0,319 | < 2,2e-16 |
+```{r}
+tabela_kor <- data.frame(
+  promenljiva = c("starost", "km_driven", "km_po_godini", "mileage",
+                  "engine", "max_power", "torque", "seats"),
+  rho = round(c(test_starost$estimate, test_km$estimate, test_km_godina$estimate,
+                test_mileage$estimate, test_engine$estimate, test_power$estimate,
+                test_torque$estimate, test_seats$estimate), 3),
+  p_vrednost = format.pval(c(test_starost$p.value, test_km$p.value,
+                             test_km_godina$p.value, test_mileage$p.value,
+                             test_engine$p.value, test_power$p.value,
+                             test_torque$p.value, test_seats$p.value), digits = 3))
 
-Za sve promenljive p-vrednost je manja od 0,05, pa odbacujemo H0: sve su statistički značajno povezane sa cenom. Ipak, značajnost ne znači da je veza jaka. Kod potrošnje goriva p = 0,041, ali je $\rho = 0,025$, što je zanemarljivo slaba veza. Na uzorku od skoro 7000 automobila test proglašava značajnom i veoma slabu vezu, pa uvek gledamo i jačinu korelacije.
+knitr::kable(tabela_kor, row.names = FALSE)
+```
+
+Polje `estimate` sadrži koeficijent korelacije. Za sve promenljive p-vrednost je manja od 0,05, pa odbacujemo H0: sve su statistički značajno povezane sa cenom. Ipak, značajnost ne znači da je veza jaka. Kod potrošnje goriva p = 0,041, ali je $\rho = 0,025$, što je zanemarljivo slaba veza. Na uzorku od skoro 7000 automobila test proglašava značajnom i veoma slabu vezu, pa uvek gledamo i jačinu korelacije.
 
 Zanimljivo je da `km_po_godini` ima **pozitivnu** korelaciju sa cenom (0,26), iako smo očekivali negativnu. Matrica korelacija objašnjava zašto: `km_po_godini` je povezan sa obrtnim momentom (0,40) i zapreminom motora (0,34), odnosno više se voze dizel automobili sa jačim motorima, koji su ujedno i skuplji. Ovo je primer da korelacija dve promenljive ne mora da znači direktnu uzročnu vezu.
 
 ### Grafici odnosa sa cenom
 
-Odnos cene sa najvažnijim numeričkim promenljivama prikazujemo dijagramima rasejanja. Svaka tačka je jedan automobil, a crvena linija je prava koja najbolje opisuje odnos.
+Odnos cene sa najvažnijim numeričkim promenljivama prikazujemo scatter plot dijagramima. Svaka tačka je jedan automobil, a crvena linija je prava koja najbolje opisuje odnos.
 
 ```{r scatter-starost, fig.height=3}
 ggplot(dataset, aes(x = starost, y = log_price)) +
@@ -880,7 +874,7 @@ kruskal.test(log_price ~ owner, data = dataset)
 tapply(dataset$starost, dataset$owner, median)
 ```
 
-Što je automobil imao više vlasnika, to je jeftiniji: medijana cene opada od 503.000 kod prvog vlasnika do 185.000 kod četvrtog i kasnijeg vlasnika. Razlika je statistički značajna (p < 0,05). Međutim, poslednji red pokazuje da su automobili sa više vlasnika i znatno stariji (medijana starosti 4 godine kod prvog i 11 godina kod četvrtog vlasnika). Deo razlike u ceni zato potiče od starosti, a ne samo od broja vlasnika. Koliki je stvarni uticaj svake promenljive, kada se ostale drže pod kontrolom, pokazaće modeli.
+Što je automobil imao više vlasnika, to je jeftiniji: medijana cene opada od 503.000 kod prvog vlasnika do 185.000 kod četvrtog i kasnijeg vlasnika. Razlika je statistički značajna (p < 0,05). Međutim, poslednji red pokazuje da su automobili sa više vlasnika i znatno stariji (medijana starosti 4 godine kod prvog i 11 godina kod četvrtog vlasnika). Deo razlike u ceni zato potiče od starosti, a ne samo od broja vlasnika.
 
 ### Marka automobila
 
@@ -915,20 +909,14 @@ chisq.test(tabela)
 
 Tabela kontingencije prikazuje broj automobila za svaku kombinaciju kategorija, a `prop.table(tabela, 1)` procente u okviru svakog reda. Kod prodavaca automobila 26,1% automobila ima automatski menjač, a kod fizičkih lica samo 6,5%. Hi-kvadrat test daje p < 0,05, pa odbacujemo H0, odnosno donosimo zaključak da su vrsta prodavca i tip menjača povezani. Prodavci automobila češće prodaju novije i skuplje automobile, koji češće imaju automatski menjač.
 
-## Zaključak multivarijantne analize
-
-- Sa cenom su najjače povezani starost (negativno), snaga motora i obrtni moment (pozitivno). Potrošnja goriva skoro da nije povezana sa cenom.
-- Sve kategorijske promenljive su statistički značajno povezane sa cenom. Najveće razlike su prema marki i tipu menjača.
-- Zapremina motora, snaga i obrtni moment su međusobno jako korelisani, pa nose sličnu informaciju. O tome ćemo voditi računa u selekciji promenljivih.
-- Neke veze su delimično posledica drugih promenljivih (broj vlasnika i starost, `km_po_godini` i jačina motora). Zato je potrebno posmatrati sve promenljive zajedno, što radimo u modelima.
 
 # Selekcija promenljivih
 
-U selekciji odlučujemo koje promenljive ulaze u modele. Cilj je da izbacimo promenljive koje su zamenjene novim promenljivima ili koje ponavljaju informaciju drugih promenljivih, jer one modele čine složenijim, a ne doprinose predviđanju.
+U selekciji odlučujemo koje promenljive ulaze u modele. Cilj je da izbacimo promenljive koje su zamenjene novim promenljivama ili koje ponavljaju informaciju drugih promenljivih, jer one modele čine složenijim, a ne doprinose predviđanju.
 
 ## Promenljive zamenjene u feature engineering-u
 
-Kolone `name`, `year` i `selling_price` su u feature engineering-u zamenjene novim promenljivima:
+Kolone `name`, `year` i `selling_price` su u feature engineering-u zamenjene novim promenljivama:
 
 - `name` je zamenjena promenljivama `brand` i `model`,
 - `year` je zamenjena promenljivom `starost`, koja nosi istu informaciju,
@@ -952,7 +940,7 @@ ggplot(kor_motor_tabela, aes(x = Var1, y = Var2, fill = Freq)) +
        title = "Korelacije karakteristika motora i cene")
 ```
 
-Zapremina motora je jako povezana sa obrtnim momentom (0,84) i snagom (0,73), a snaga i obrtni moment međusobno (0,80). Sa cenom je zapremina motora povezana najslabije od ove tri promenljive (0,48). Kada su prediktori jako povezani, linearni model ne može pouzdano da razdvoji uticaj svakog od njih, pa koeficijenti postaju nestabilni i teški za tumačenje. Ovu pojavu nazivamo multikolinearnost.
+Zapremina motora je jako povezana sa obrtnim momentom (0,84) i snagom (0,73), a snaga i obrtni moment međusobno (0,80). Sa cenom je zapremina motora povezana najslabije od ove tri promenljive (0,48). Kada su prediktori jako povezani, linearni model ne može pouzdano da razdvoji uticaj svakog od njih, pa koeficijenti postaju nestabilni i teški za tumačenje, što predstavlja multikolinearnost.
 
 Multikolinearnost merimo faktorom inflacije varijanse (VIF). VIF neke promenljive pokazuje koliko dobro se ona može predvideti pomoću ostalih prediktora. Vrednost 1 znači da nije povezana sa ostalima, vrednosti iznad 5 ukazuju na izraženu multikolinearnost, a vrednosti iznad 10 na ozbiljan problem. Za računanje koristimo funkciju `vif` iz paketa `car`, na linearnom modelu sa svim numeričkim prediktorima.
 
@@ -964,7 +952,7 @@ model_vif <- lm(log_price ~ starost + km_driven + km_po_godini + mileage +
 round(vif(model_vif), 2)
 ```
 
-Nijedna vrednost nije veća od 10, ali su VIF vrednosti za obrtni moment (5,63), snagu (5,05) i zapreminu motora (4,97) najveće i oko granice od 5. Ove tri promenljive opisuju jačinu motora, pa je dovoljno zadržati dve. Izbacujemo zapreminu motora (`engine`), jer je od ove tri najslabije povezana sa cenom ($\rho = 0,48$, prema 0,63 za snagu i 0,62 za obrtni moment), a jako je povezana sa obrtnim momentom (0,84).
+Nijedna vrednost nije veća od 10, ali su VIF vrednosti za obrtni moment (5,63), snagu (5,05) i zapreminu motora (4,97) najveće i oko granice od 5. Ove tri promenljive opisuju jačinu motora, pa je dovoljno zadržati dve. VIF nam pokazuje koja grupa promenljivih je povezana, ali ne i koju od njih treba izbaciti: zapremina motora čak ima najmanju VIF vrednost od ove tri. Odluku zato donosimo na osnovu veze sa cenom. Izbacujemo zapreminu motora (`engine`), jer je od ove tri najslabije povezana sa cenom ($\rho = 0,48$, prema 0,63 za snagu i 0,62 za obrtni moment), a jako je povezana sa obrtnim momentom (0,84).
 
 ```{r}
 model_vif <- lm(log_price ~ starost + km_driven + km_po_godini + mileage +
@@ -972,11 +960,11 @@ model_vif <- lm(log_price ~ starost + km_driven + km_po_godini + mileage +
 round(vif(model_vif), 2)
 ```
 
-Posle izbacivanja zapremine motora sve VIF vrednosti su ispod 5.
+Posle izbacivanja zapremine motora smanjile su se VIF vrednosti obrtnog momenta (sa 5,63 na 4,67) i ostalih promenljivih. Najveća vrednost, za snagu (4,99), i dalje je blizu vrednosti 5. VIF vrednosti 5 i 10 su okvirna pravila, a ne stroge granice, pa odluku nismo doneli na osnovu pojedinačne vrednosti, već na osnovu grupe povezanih promenljivih i njihove veze sa cenom. Snagu zadržavamo, jer je od tehničkih karakteristika najjače povezana sa cenom. Preostala multikolinearnost je umerena, a Ridge regresija u poglavlju o modelima pokazaće da li stvara problem.
 
 ## Promenljive koje zadržavamo uprkos slaboj vezi sa cenom
 
-Potrošnja goriva (`mileage`) skoro da nije povezana sa cenom ($\rho = 0,025$), ali je zadržavamo. Korelacija meri vezu jedne promenljive sa cenom, a promenljiva može biti korisna u kombinaciji sa ostalima. Na primer, potrošnja je povezana sa jačinom motora i brojem sedišta, pa među automobilima sa istim motorom može razlikovati ekonomičnije modele. Iz istog razloga zadržavamo i promenljivu `km_po_godini`. Da li ove promenljive zaista doprinose predviđanju, videćemo u modelima: Lasso regresija sama izbacuje nepotrebne promenljive, a random forest pokazuje važnost svake promenljive.
+Potrošnja goriva (`mileage`) skoro da nije povezana sa cenom ($\rho = 0,025$), ali je zadržavamo. Korelacija meri vezu jedne promenljive sa cenom, a promenljiva može biti korisna u kombinaciji sa ostalima. Na primer, potrošnja je povezana sa jačinom motora i brojem sedišta, pa među automobilima sa istim motorom može razlikovati ekonomičnije modele. Iz istog razloga zadržavamo i promenljivu `km_po_godini`.
 
 ## Konačan skup podataka
 
@@ -987,13 +975,13 @@ dataset <- dataset %>%
 str(dataset)
 ```
 
-Funkcija `select` sa znakom minus izbacuje navedene kolone. Konačan skup ima 6718 automobila, ciljnu promenljivu `log_price` i 13 prediktora: sedam numeričkih (`starost`, `km_driven`, `km_po_godini`, `mileage`, `max_power`, `torque`, `seats`) i šest kategorijskih (`fuel`, `seller_type`, `transmission`, `owner`, `brand`, `model`).
+Nakon izbacivanja gorenavedenih kolona, konačan skup ima 6718 automobila, ciljnu promenljivu `log_price` i 13 prediktora: sedam numeričkih (`starost`, `km_driven`, `km_po_godini`, `mileage`, `max_power`, `torque`, `seats`) i šest kategorijskih (`fuel`, `seller_type`, `transmission`, `owner`, `brand`, `model`).
 
 # Modeli
 
-U ovom poglavlju pravimo modele za predviđanje logaritma cene. Prvo delimo podatke na trening i test skup. Modele učimo i biramo njihova podešavanja isključivo na trening skupu, a test skup koristimo samo jednom, na kraju, za konačno poređenje svih modela. Tako dobijamo poštenu procenu kako bi modeli radili na novim automobilima koje nisu videli.
+Sada prelazimo na kreiranje modela za predviđanje logaritma cene. Prvo delimo podatke na trening i test skup. Modele učimo i biramo njihova podešavanja isključivo na trening skupu, a test skup koristimo samo jednom, na kraju, za konačno poređenje svih modela. Tako dobijamo poštenu procenu kako bi modeli radili na novim automobilima koje nisu videli.
 
-Kao baseline koristimo naivni model koji za svaki automobil predviđa prosečnu log cenu iz trening skupa. Svaki pravi model mora da bude bolji od njega da bi imao smisla.
+Kao baseline koristimo naivni model koji za svaki automobil predviđa prosečnu log cenu iz trening skupa.
 
 ## Podela na trening i test skup
 
@@ -1007,7 +995,7 @@ nrow(trening)
 nrow(test)
 ```
 
-Funkcija `sample` nasumično bira 80% rednih brojeva redova, koji čine trening skup, a ostalih 20% (`-indeksi` znači „svi redovi osim izabranih“) čini test skup. Funkcija `set.seed(123)` obezbeđuje da se pri svakom pokretanju dobije ista podela.
+Funkcija `sample` nasumično bira 80% rednih brojeva redova, koji čine trening skup, a ostalih 20% čini test skup. Funkcija `set.seed(123)` obezbeđuje da se pri svakom pokretanju dobije ista podela.
 
 Podela je nasumična, pa proveravamo da li trening i test skup imaju sličnu raspodelu cene.
 
@@ -1020,7 +1008,7 @@ ggplot(podela, aes(x = skup, y = log_price)) +
   labs(x = "Skup", y = "Logaritam cene", title = "Cena u trening i test skupu")
 ```
 
-Boxplotovi su skoro identični: medijana, kvartili i raspon cena su gotovo isti u oba skupa, pa je podela dobra. Funkcija `rep("trening", n)` ponavlja tekst „trening“ n puta, čime označavamo kom skupu pripada svaka cena.
+Boxplotovi su skoro identični: medijana, kvartili i raspon cena su gotovo isti u oba skupa, pa je podela dobra.
 
 Proveravamo i da li svaka kategorija iz test skupa postoji u trening skupu, jer model ne može da predvidi cenu za kategoriju koju nije video.
 
