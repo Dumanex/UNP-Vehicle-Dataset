@@ -1,9 +1,13 @@
 ---
-title: "Predviđanje cene polovnih automobila"
+title: "Predviđanje cene polovnih automobila sa sajta CarDekho"
 subtitle: Seminarski rad iz predmeta Uvod u nauku o podacima
+author:
+  - Mihailo Golubović 42/2022
+  - Vladimir Dumanović 47/2022
 output:
   word_document:
     toc: false
+    reference_docx: stil.docx
   pdf_document:
     toc: true
     number_sections: true
@@ -1023,9 +1027,9 @@ Najređa marka ima 20 automobila u trening skupu, a najređi model 31, pa su sve
 
 Linearni model gradimo postepeno, dodavanjem grupa prediktora. Svaka grupa odgovara jednom pitanju, pa vidimo koliko koja grupa doprinosi predviđanju. Modele poredimo pomoću:
 
-- **prilagođenog $R^2$** – udeo varijabilnosti cene koji model objašnjava, umanjen za broj prediktora, tako da model ne izgleda bolje samo zato što ima više prediktora,
+- **adjusted $R^2$** – udeo varijabilnosti cene koji model objašnjava, umanjen za broj prediktora, tako da model ne izgleda bolje samo zato što ima više prediktora,
 - **AIC** (Akaikeov informacioni kriterijum) – meri koliko dobro model opisuje podatke, uz kaznu za broj parametara; manja vrednost je bolja,
-- **F-testa** (`anova`) – za dva modela od kojih veći sadrži sve prediktore manjeg testira hipoteze H0: dodati prediktori ne poboljšavaju model i H1: dodati prediktori poboljšavaju model.
+- **F-testa** (`anova`) – za dva modela od kojih veći sadrži sve prediktore manjeg, testira hipoteze H0: dodati prediktori ne poboljšavaju model i H1: dodati prediktori poboljšavaju model.
 
 ### M0 i M1: baseline i starost
 
@@ -1070,9 +1074,17 @@ anova(m0, m1, m2, m3, m4)
 
 Funkcija `anova` sa više modela poredi svaki model sa prethodnim. Kolona `RSS` je suma kvadrata grešaka modela, a `Pr(>F)` je p-vrednost F-testa. Za svaki korak p-vrednost je manja od 0,05, pa odbacujemo H0: svaka grupa prediktora značajno poboljšava model. Najveće smanjenje greške donose starost (RSS pada sa 3041 na 1491) i tehničke karakteristike (na 520), a zatim marka i model (sa 487 na 271).
 
+F-test u funkciji `anova` proverava celu grupu prediktora odjednom: kada odbacimo H0, znamo da bar jedan prediktor iz grupe poboljšava model, ali ne i da to važi za svaki. Zato za model M4 proveravamo i svaki prediktor posebno. Funkcija `drop1` izbacuje jedan po jedan prediktor, dok ostali ostaju u modelu, i F-testom proverava da li se model značajno pogoršao.
+
+```{r drop1-m4}
+drop1(m4, test = "F")
+```
+
+Red `<none>` je model M4 sa svim prediktorima, a svaki sledeći red pokazuje šta se dešava kada izbacimo jedan prediktor. Kolona `Sum of Sq` je koliko se tada poveća greška (RSS). Najveći pojedinačni doprinos imaju starost, model, marka i snaga. Obrtni moment i pređeni kilometri su značajni, ali malo doprinose, jer veći deo njihove informacije već nose snaga, odnosno starost. Jedini prediktor koji nije značajan (p = 0,064 > 0,05) je potrošnja (`mileage`). Ipak ga ne izbacujemo ručno, jer smo u selekciji odlučili da odluku o slabim prediktorima prepustimo Lasso regresiji, koja to radi uz unakrsnu validaciju.
+
 ### M5: nelinearnost i sinergija
 
-U multivarijantnoj analizi, na dijagramu rasejanja snage i cene, primetili smo da veza nije potpuno linearna. Ponovo prikazujemo taj grafik, ovog puta na trening skupu, i pored prave (crveno) crtamo i krivu koja prati podatke (zeleno).
+U multivarijantnoj analizi, na scatter plot-u snage i cene, primetili smo da veza nije potpuno linearna. Ponovo prikazujemo taj grafik, ovog puta na trening skupu, i pored prave (crveno) crtamo i krivu koja prati podatke (zeleno).
 
 ```{r scatter-snaga-m5, fig.height=3}
 ggplot(trening, aes(x = max_power, y = log_price)) +
@@ -1094,9 +1106,9 @@ ggplot(trening, aes(x = starost, y = log_price)) +
        title = "Odnos starosti i cene: prava i kriva")
 ```
 
-Do oko 15 godina zelena kriva skoro prati pravu, a kod starijih automobila se izravnava i ostaje iznad prave: kod najstarijih automobila cena opada sporije nego što prava predviđa. Odstupanje je manje nego kod snage, ali postoji. Zato modelu M4 dodajemo kvadrate starosti i snage, koji omogućavaju zakrivljenu vezu.
+Do oko 17 godina zelena kriva skoro prati pravu, a kod starijih automobila se izravnava i ostaje iznad prave: kod najstarijih automobila cena opada sporije nego što prava predviđa. Odstupanje je manje nego kod snage, ali postoji. Zato modelu M4 dodajemo kvadrate starosti i snage, koji omogućavaju zakrivljenu vezu.
 
-Dodajemo i sinergiju starosti i tipa menjača. Sinergija (u statistici se naziva i interakcija) znači da uticaj jedne promenljive zavisi od vrednosti druge: proveravamo da li automobili sa automatskim i manuelnim menjačem gube vrednost istom brzinom.
+Dodajemo i sinergiju starosti i tipa menjača. Sinergija (interakcija) znači da uticaj jedne promenljive zavisi od vrednosti druge: proveravamo da li automobili sa automatskim i manuelnim menjačem gube vrednost istom brzinom.
 
 ```{r}
 m5 <- lm(log_price ~ starost + max_power + torque + mileage + seats +
@@ -1111,7 +1123,7 @@ signif(koeficijenti[c("starost", "I(starost^2)", "max_power", "I(max_power^2)",
                       "transmissionManual", "starost:transmissionManual"), ], 3)
 ```
 
-Funkcija `I()` govori R-u da `starost^2` izračuna kao kvadrat, a oznaka `starost * transmission` predstavlja sinergiju. Zapis `a * b` u formuli znači da model sadrži obe promenljive i njihovu sinergiju. Pošto su starost i tip menjača već u modelu, dodaje se samo sinergija. U ispisu rezultata R sinergiju uvek označava dvotačkom (`starost:transmissionManual`), pa pod tim nazivom izdvajamo i njen koeficijent. Iz rezultata funkcije `summary` izdvajamo samo koeficijente za nove članove modela, jer model ima ukupno 81 koeficijent (većina pripada markama i modelima).
+Oznaka `starost * transmission` predstavlja sinergiju, dok zapis `a * b` u formuli znači da model sadrži obe promenljive i njihovu sinergiju. Pošto su starost i tip menjača već u modelu, dodaje se samo sinergija. U ispisu rezultata R sinergiju uvek označava dvotačkom (`starost:transmissionManual`), pa pod tim nazivom izdvajamo i njen koeficijent. Iz rezultata funkcije `summary` izdvajamo samo koeficijente za nove članove modela, jer model ima ukupno 81 koeficijent (većina pripada markama i modelima).
 
 F-test daje p < 0,05, pa novi članovi značajno poboljšavaju model. Tumačenje koeficijenata:
 
@@ -1133,9 +1145,7 @@ AIC(m5)
 AIC(m6)
 ```
 
-Funkcija `update` pravi novi model na osnovu postojećeg: zapis `. ~ . + km_driven * fuel` znači „ista ciljna promenljiva i isti prediktori kao u modelu M5, uz dodatu sinergiju“.
-
-F-test daje p = 0,315 > 0,05, pa ne odbacujemo H0: sinergija ne poboljšava model značajno. Prilagođeni $R^2$ ostaje praktično isti, a AIC je veći nego kod modela M5 (-805,5 prema -807,1), što znači da je model sa dodatnim koeficijentima lošiji. Pretpostavka o izdržljivosti dizel motora nije se potvrdila u podacima: kilometraža obara cenu dizel i benzinskih automobila na sličan način. Zato sinergiju ne zadržavamo, a model M5 ostaje najbolji linearni model.
+F-test daje p = 0,315 > 0,05, pa ne odbacujemo H0: sinergija ne poboljšava model značajno. Adjusted $R^2$ ostaje praktično isti, a AIC je veći nego kod modela M5 (-805,5 prema -807,1), što znači da je model sa dodatnim koeficijentima lošiji. Pretpostavka o izdržljivosti dizel motora nije se potvrdila u podacima: kilometraža obara cenu dizel i benzinskih automobila na sličan način. Zato sinergiju ne zadržavamo, a model M5 ostaje najbolji linearni model.
 
 ### Poređenje linearnih modela
 
@@ -1145,7 +1155,7 @@ poredjenje_lm <- data.frame(
   broj_koeficijenata = c(length(coef(m0)), length(coef(m1)), length(coef(m2)),
                          length(coef(m3)), length(coef(m4)), length(coef(m5)),
                          length(coef(m6))),
-  prilagodjeni_R2 = round(c(summary(m0)$adj.r.squared, summary(m1)$adj.r.squared,
+  adjusted_R2 = round(c(summary(m0)$adj.r.squared, summary(m1)$adj.r.squared,
                             summary(m2)$adj.r.squared, summary(m3)$adj.r.squared,
                             summary(m4)$adj.r.squared, summary(m5)$adj.r.squared,
                             summary(m6)$adj.r.squared), 4),
@@ -1154,15 +1164,15 @@ poredjenje_lm
 ```
 
 ```{r bar-lm-r2, fig.height=2.5}
-ggplot(poredjenje_lm, aes(x = model, y = prilagodjeni_R2)) +
+ggplot(poredjenje_lm, aes(x = model, y = adjusted_R2)) +
   geom_col(fill = "steelblue") +
-  geom_text(aes(label = prilagodjeni_R2), vjust = -0.3, size = 3) +
+  geom_text(aes(label = adjusted_R2), vjust = -0.3, size = 3) +
   ylim(0, 1) +
-  labs(x = "Model", y = "Prilagođeni R2",
-       title = "Prilagođeni R2 linearnih modela")
+  labs(x = "Model", y = "Adjusted R2",
+       title = "Adjusted R2 linearnih modela")
 ```
 
-Od M0 do M5 prilagođeni $R^2$ raste, a AIC opada, pa je svaki od tih modela bolji od prethodnog. Model M6 se od M5 ne razlikuje po prilagođenom $R^2$, a ima veći AIC, pa je dodatna sinergija bila nepotrebna. Najveći skok donosi starost (sa 0 na 0,51), zatim tehničke karakteristike (na 0,83), pa marka i model (sa 0,84 na 0,91). Tip menjača, gorivo, vlasnik i prodavac (M3) donose malo, jer je deo te informacije već sadržan u tehničkim karakteristikama. Nelinearni članovi i sinergija (M5) donose malo, ali statistički značajno poboljšanje. Model M5 objašnjava oko 91% varijabilnosti log cene i njega biramo kao najbolji linearni model.
+Od M0 do M5 adjusted $R^2$ raste, a AIC opada, pa je svaki od tih modela bolji od prethodnog. Model M6 se od M5 ne razlikuje po adjusted $R^2$, a ima veći AIC, pa je dodatna sinergija bila nepotrebna. Najveći skok donosi starost (sa 0 na 0,51), zatim tehničke karakteristike (na 0,83), pa marka i model (sa 0,84 na 0,91). Tip menjača, gorivo, vlasnik i prodavac (M3) donose malo, jer je deo te informacije već sadržan u tehničkim karakteristikama. Nelinearni članovi i sinergija (M5) donose malo, ali statistički značajno poboljšanje. Model M5 objašnjava oko 91% varijabilnosti log cene i njega biramo kao najbolji linearni model.
 
 ### Provera pretpostavki modela M5
 
@@ -1175,9 +1185,9 @@ plot(m5, which = 2)
 par(mfrow = c(1, 1))
 ```
 
-Funkcija `plot` za linearni model crta dijagnostičke grafike: `which = 1` reziduale u odnosu na predviđene vrednosti, a `which = 2` QQ grafik. Funkcija `par(mfrow = c(1, 2))` postavlja dva grafika jedan pored drugog.
+Funkcija `plot` za linearni model crta dijagnostičke grafike: `which = 1` reziduale u odnosu na predviđene vrednosti, a `which = 2` QQ grafik.
 
-Na levom grafiku reziduali su raspoređeni oko nule bez jasnog obrasca, a rasipanje je približno isto za sve predviđene vrednosti. To znači da logaritmovanjem cene nismo dobili „levak“ koji bi imala obična cena. Na QQ grafiku tačke prate pravu u srednjem delu, a odstupaju na krajevima: postoji nešto više automobila sa velikim greškama nego što bi bilo kod normalne raspodele. Ovi automobili su netipični slučajevi čiju cenu model ne može da objasni dostupnim promenljivima. Odstupanje je umereno, pa pretpostavke smatramo približno ispunjenim.
+Na levom grafiku reziduali su raspoređeni oko nule bez jasnog obrasca, a rasipanje je približno isto za sve predviđene vrednosti. To znači da logaritmovanjem cene nismo dobili „levak“ koji bi imala obična cena. Na QQ grafiku tačke prate pravu u srednjem delu, a odstupaju na krajevima: postoji nešto više automobila sa velikim greškama nego što bi bilo kod normalne raspodele. Ovi automobili su netipični slučajevi čiju cenu model ne može da objasni dostupnim promenljivama. Odstupanje je umereno, pa pretpostavke smatramo približno ispunjenim.
 
 
 ## Ridge i Lasso regresija
@@ -1203,11 +1213,11 @@ x_test <- model.matrix(log_price ~ ., data = test)[, -1]
 dim(x_trening)
 ```
 
-Tačka u formuli `log_price ~ .` znači „svi ostali prediktori iz tabele“. Dobili smo matricu sa 77 kolona: sedam numeričkih prediktora i dummy kolone kategorijskih promenljivih. Zapis `[, -1]` izbacuje prvu kolonu (odsečak), jer ga `glmnet` dodaje sam. Funkcija `glmnet` pre učenja sama standardizuje prediktore, pa kazna jednako tretira promenljive merene u različitim jedinicama (npr. kilometre i konjske snage).
+Dobili smo matricu sa 77 kolona: sedam numeričkih prediktora i dummy kolone kategorijskih promenljivih. Funkcija `glmnet` pre učenja sama standardizuje prediktore, pa kazna jednako tretira promenljive merene u različitim jedinicama (npr. kilometre i konjske snage).
 
 ### Izbor parametra lambda
 
-Vrednost $\lambda$ biramo 10-strukom unakrsnom validacijom (cross-validation) na trening skupu. Trening skup se deli na 10 delova, model se 10 puta uči na 9 delova i proverava na preostalom delu, a za svaku vrednost $\lambda$ računa se prosečna greška. Biramo $\lambda$ sa najmanjom greškom. Sve to radi funkcija `cv.glmnet`. Zadajemo joj niz od 100 vrednosti $\lambda$ od $10$ do $10^{-4}$, a argument `alpha` određuje vrstu modela: `alpha = 0` je Ridge, a `alpha = 1` Lasso.
+Vrednost $\lambda$ biramo 10-strukom unakrsnom validacijom (cross-validation) na trening skupu. Trening skup se deli na 10 delova, model se 10 puta uči na 9 delova i proverava na preostalom delu, a za svaku vrednost $\lambda$ računa se prosečna greška. Biramo $\lambda$ sa najmanjom greškom. Sve to radi funkcija `cv.glmnet`. Zadajemo joj niz od 100 vrednosti $\lambda$ od $10$ do $10^{-4}$, a argument `alpha` određuje vrstu modela: `alpha = 0` je Ridge, dok je `alpha = 1` Lasso.
 
 ```{r}
 lambde <- 10^seq(1, -4, length = 100)
@@ -1232,11 +1242,11 @@ plot(cv_lasso, main = "Lasso")
 par(mfrow = c(1, 1))
 ```
 
-Na x-osi grafika je $-\log(\lambda)$, pa levo su velike vrednosti $\lambda$ (jaka kazna), a desno male (slaba kazna). Na y-osi je srednja kvadratna greška unakrsne validacije (crvene tačke) sa intervalom pouzdanosti. Desna isprekidana linija označava `lambda.min`, a leva `lambda.1se`, najveću vrednost $\lambda$ čija je greška u okviru jedne standardne greške od najmanje. Brojevi iznad grafika pokazuju koliko koeficijenata je različito od nule: Ridge uvek zadržava svih 77, a Lasso pri jakoj kazni nijedan.
+Na x-osi grafika je $-\log(\lambda)$, pa su levo velike vrednosti $\lambda$ (jaka kazna), a desno male (slaba kazna). Na y-osi je srednja kvadratna greška unakrsne validacije (crvene tačke) sa intervalom pouzdanosti. Desna isprekidana linija označava `lambda.min`, a leva `lambda.1se`, najveću vrednost $\lambda$ čija je greška u okviru jedne standardne greške od najmanje. Brojevi iznad grafika pokazuju koliko koeficijenata je različito od nule: Ridge uvek zadržava svih 77, a Lasso pri jakoj kazni nijedan.
 
-Kod oba modela greška je velika pri jakoj kazni (levo) i opada kako kazna slabi (udesno). Oba modela biraju najmanju zadatu vrednost $\lambda = 10^{-4}$, što je praktično bez kazne, odnosno obična linearna regresija. To znači da regularizacija ne pomaže: model nema problem sa prenaučenošću (overfitting), jer ima manje od 80 koeficijenata na 5374 automobila, a multikolinearnost smo smanjili u selekciji.
+Kod oba modela greška je velika pri jakoj kazni (levo) i opada kako kazna slabi (udesno). Oba modela biraju najmanju zadatu vrednost $\lambda = 10^{-4}$, što je praktično bez kazne, odnosno obična linearna regresija. To znači da regularizacija ne pomaže: model nema problem sa overfitting-om, jer ima manje od 80 koeficijenata na 5374 automobila, a multikolinearnost smo smanjili u selekciji.
 
-### Koje koeficijente Lasso izbacuje
+### Koeficijenti koje Lasso izbacuje
 
 ```{r lasso-putanje, fig.height=3.5}
 plot(cv_lasso$glmnet.fit, xvar = "lambda")
@@ -1249,9 +1259,9 @@ koef_lasso <- coef(cv_lasso, s = "lambda.min")
 sum(koef_lasso == 0)
 ```
 
-Pri izabranoj vrednosti $\lambda$ Lasso nije na nulu postavio nijedan koeficijent. Sve promenljive, uključujući potrošnju goriva i kilometre po godini, Lasso je zadržao. To potvrđuje odluke iz selekcije promenljivih: među izabranim prediktorima nema nepotrebnih.
+Pri izabranoj vrednosti $\lambda$ Lasso na nulu nije postavio nijedan koeficijent. Sve promenljive, uključujući potrošnju goriva i kilometre po godini, Lasso je zadržao. To potvrđuje odluke iz selekcije promenljivih: među izabranim prediktorima nema nepotrebnih.
 
-Pošto je izabrana kazna skoro nula, Ridge i Lasso su ovde praktično isti kao linearni model M4, koji sadrži iste prediktore bez kvadrata i sinergija. Lasso može samo da smanji ili izbaci koeficijente prediktora koje dobije, ali ne može sam da otkrije zakrivljenu vezu sa snagom ili sinergiju starosti i tipa menjača, koje smo u model M5 uveli na osnovu grafika i domenskog znanja. Da li to modelu M5 donosi prednost, videćemo u poređenju svih modela na test skupu.
+Pošto je izabrana kazna skoro nula, Ridge i Lasso su ovde praktično isti kao linearni model M4, koji sadrži iste prediktore bez kvadrata i sinergija. Lasso može samo da smanji ili izbaci koeficijente prediktora koje dobije, ali ne može sam da otkrije zakrivljenu vezu sa snagom ili sinergiju starosti i tipa menjača, koje smo u model M5 uveli na osnovu grafika i domenskog znanja.
 
 
 ## Random forest
@@ -1267,7 +1277,7 @@ Random forest rešava nestabilnost jednog stabla tako što pravi veliki broj sta
 - svako stablo se uči na slučajnom uzorku trening skupa, izvučenom sa ponavljanjem (bootstrap uzorak),
 - pri svakom grananju razmatra se samo slučajno izabran deo prediktora (podrazumevano trećina, kod nas 4 od 13).
 
-Pojedinačna stabla greše, ali na različite načine, pa se pri usrednjavanju greške delimično poništavaju. Ovaj princip se naziva bagging.
+Pojedinačna stabla greše, ali na različite načine, pa se pri usrednjavanju greške delimično poništavaju(bagging).
 
 Random forest ima i ugrađenu procenu greške. Svaki bootstrap uzorak sadrži oko dve trećine automobila iz trening skupa, a preostala trećina (out-of-bag, OOB) nije korišćena za učenje tog stabla. Za svaki automobil predviđanje se računa samo pomoću stabala koja ga nisu videla, pa OOB greška ima istu ulogu kao greška unakrsne validacije, bez dodatnog računanja.
 
@@ -1283,12 +1293,12 @@ sqrt(rf$mse[500])
 
 Modelu dajemo sve prediktore, isto kao Ridge i Lasso modelima, a argument `importance = TRUE` traži da se izračuna važnost promenljivih. Ispis pokazuje da je napravljeno 500 stabala i da se pri svakom grananju razmatraju 4 promenljive. Vrednost `Mean of squared residuals` je OOB srednja kvadratna greška, a njen koren, OOB RMSE, iznosi 0,207. Model objašnjava oko 92% varijabilnosti log cene (`% Var explained`). Vektor `rf$mse` sadrži OOB grešku posle svakog dodatog stabla, pa `rf$mse[500]` daje grešku celog modela.
 
-OOB RMSE random foresta (0,207) je manji od greške unakrsne validacije Lasso modela (0,229), pa očekujemo da će random forest biti tačniji od linearnih modela i na test skupu.
+OOB RMSE Random foresta (0,207) je manji od greške unakrsne validacije Lasso modela (0,229), pa očekujemo da će random forest biti tačniji od linearnih modela i na test skupu.
 
 ### Važnost promenljivih
 
 ```{r rf-vaznost, fig.height=4}
-varImpPlot(rf, type = 1, main = "Važnost promenljivih (random forest)")
+varImpPlot(rf, type = 1, main = "Važnost promenljivih (Random forest)")
 ```
 
 Važnost promenljive (`%IncMSE`) meri koliko se greška modela poveća kada se vrednosti te promenljive nasumično ispremeštaju među automobilima. Ako je promenljiva važna, model posle mešanja greši mnogo više, a ako nije, greška se skoro ne menja. Argument `type = 1` bira upravo ovu meru.
@@ -1322,7 +1332,7 @@ broj_stabala
 cv_xgb$evaluation_log[broj_stabala, ]
 ```
 
-Funkcija `xgb.DMatrix` spaja matricu prediktora i ciljnu promenljivu u oblik koji XGBoost koristi, a `objective = "reg:squarederror"` označava regresiju sa kvadratnom greškom. Najmanja greška unakrsne validacije dobija se sa 128 stabala: RMSE na delovima koji nisu korišćeni za učenje (`test_rmse_mean`) je 0,210, slično kao OOB greška random foresta. Greška na delovima korišćenim za učenje (`train_rmse_mean`) je manja, jer model te automobile već poznaje.
+Funkcija `xgb.DMatrix` spaja matricu prediktora i ciljnu promenljivu u oblik koji XGBoost koristi, a `objective = "reg:squarederror"` označava regresiju sa kvadratnom greškom. Najmanja greška unakrsne validacije dobija se sa 128 stabala: RMSE na delovima koji nisu korišćeni za učenje (`test_rmse_mean`) je 0,210, slično kao OOB greška Random foresta. Greška na delovima korišćenim za učenje (`train_rmse_mean`) je manja, jer model te automobile već poznaje.
 
 ```{r}
 xgb_model <- xgb.train(params = parametri, data = d_trening,
@@ -1339,11 +1349,11 @@ xgb.plot.importance(vaznost_xgb, top_n = 10,
 
 XGBoost meri važnost promenljive kao ukupno smanjenje greške u svim grananjima po toj promenljivoj (`Gain`), podeljeno ukupnim smanjenjem greške, pa se važnosti svih promenljivih sabiraju u 1. Pošto radi sa matricom, svaka kategorija (npr. `brandTata`) ima posebnu važnost. Prikazujemo 10 najvažnijih.
 
-Najvažnije su starost (oko 48% ukupnog smanjenja greške), snaga (25%) i obrtni moment (17%), koje zajedno daju 90% ukupne važnosti. Sve ostale promenljive imaju po manje od 2%. Od kategorija se među 10 najvažnijih nalaze marka Tata (jeftinija marka), manuelni menjač i model Toyota Innova, a na poslednjem mestu je `km_po_godini`. XGBoost i random forest se slažu da je starost najvažnija, a snaga i obrtni moment među najvažnijima. Razlika je u tome što kod XGBoost-a marka i model izgledaju manje važni, jer je njihova važnost raspodeljena na mnogo pojedinačnih kategorija.
+Najvažnije su starost (oko 48% ukupnog smanjenja greške), snaga (25%) i obrtni moment (17%), koje zajedno daju 90% ukupne važnosti. Sve ostale promenljive imaju po manje od 2%. Od kategorija se među 10 najvažnijih nalaze marka Tata (jeftinija marka), manuelni menjač i model Toyota Innova, a na poslednjem mestu je `km_po_godini`. XGBoost i Random forest se slažu da je starost najvažnija, a snaga i obrtni moment među najvažnijima. Razlika je u tome što kod XGBoost-a marka i model izgledaju manje važni, jer je njihova važnost raspodeljena na mnogo pojedinačnih kategorija.
 
 ## Poređenje modela na test skupu
 
-Sada, prvi i jedini put, koristimo test skup. Na njemu poredimo šest modela: naivni baseline (M0), najbolji linearni model (M5), Ridge, Lasso, random forest i XGBoost. Pošto test automobile nijedan model nije video tokom učenja ni izbora podešavanja, ovo je poštena procena kako bi modeli radili na novim automobilima.
+Sada, po prvi put, koristimo testni skup. Na njemu poredimo šest modela: naivni baseline (M0), najbolji linearni model (M5), Ridge, Lasso, Random forest i XGBoost. Pošto automobile iz testnog skupa nijedan model nije video tokom učenja ni izbora podešavanja, ovo je poštena procena kako bi modeli radili na novim automobilima.
 
 ### Metrike
 
@@ -1387,7 +1397,7 @@ rezultati <- rbind(M0 = metrike(test$log_price, pred_m0),
 round(rezultati, 3)
 ```
 
-Linearni modeli, Ridge i Lasso predviđaju pomoću formule, a random forest i XGBoost pomoću stabala. Ridge, Lasso i XGBoost dobijaju matricu `x_test`, a ostali modeli tabelu `test`. Argument `s = "lambda.min"` bira izabranu vrednost $\lambda$. Funkcija `rbind` spaja rezultate svih modela u jednu tabelu, red po red.
+Linearni modeli, Ridge i Lasso predviđaju pomoću formule, a Random forest i XGBoost pomoću stabala. Ridge, Lasso i XGBoost dobijaju matricu `x_test`, a ostali modeli tabelu `test`. Argument `s = "lambda.min"` bira izabranu vrednost $\lambda$. Funkcija `rbind` spaja rezultate svih modela u jednu tabelu, red po red.
 
 ```{r bar-test-rmse, fig.height=3}
 poredjenje_test <- data.frame(model = rownames(rezultati),
@@ -1399,16 +1409,14 @@ ggplot(poredjenje_test, aes(x = reorder(model, RMSE), y = RMSE)) +
   labs(x = "Model", y = "RMSE (log skala)", title = "RMSE modela na test skupu")
 ```
 
-Funkcija `reorder(model, RMSE)` ređa modele od najmanje do najveće greške.
-
 Svi modeli su daleko bolji od naivnog baseline modela: baseline greši u proseku za oko 73% cene (MAPE), a ostali modeli za 15–17%. Rezultati se mogu podeliti u dve grupe:
 
 - **Linearni modeli** (M5, Ridge, Lasso) imaju RMSE oko 0,22–0,23 i objašnjavaju oko 91% varijabilnosti log cene. Model M5 je malo bolji od Ridge i Lasso modela, koji su dobili iste prediktore, ali bez kvadrata i sinergije. To potvrđuje da su nelinearni članovi, koje smo uveli na osnovu grafika, poboljšali model i na neviđenim podacima.
-- **Modeli zasnovani na stablima** (random forest i XGBoost) su najbolji, sa RMSE oko 0,21, $R^2 \approx 0,92$ i MAPE oko 15,5%. Oni sami pronalaze nelinearnosti i sinergije između svih promenljivih, a ne samo one koje smo mi ručno dodali.
+- **Modeli zasnovani na stablima** (Random forest i XGBoost) su najbolji, sa RMSE oko 0,21, $R^2 \approx 0,92$ i MAPE oko 15,5%. Oni sami pronalaze nelinearnosti i sinergije između svih promenljivih, a ne samo one koje smo mi ručno dodali.
 
-Random forest i XGBoost su gotovo izjednačeni: random forest ima nešto manji RMSE na log skali, a XGBoost nešto manje greške u rupijama. Razlike su toliko male da ih ne smatramo bitnim. Kao najbolji model biramo **random forest**, jer ima najmanju grešku na log skali, na kojoj su modeli učili, i jednostavniji je za podešavanje. Random forest u proseku greši za oko 75.000 rupija (MAE), odnosno oko 15,5% cene, dok je medijana cene u test skupu 415.000 rupija.
+Random forest i XGBoost su gotovo izjednačeni: Random forest ima nešto manji RMSE na log skali, a XGBoost nešto manje greške u rupijama. Razlike su toliko male da ih ne smatramo bitnim. Kao najbolji model biramo **Random forest**, jer ima najmanju grešku na log skali, na kojoj su modeli učili, i jednostavniji je za podešavanje. Random forest u proseku greši za oko 75.000 rupija (MAE), odnosno oko 15,5% cene, dok je medijana cene u test skupu 415.000 rupija.
 
-Greške na test skupu su veoma bliske procenama iz unakrsne validacije i OOB greške (npr. 0,209 prema OOB 0,207 kod random foresta), pa nijedan model nije prenaučen.
+Greške na test skupu su veoma bliske procenama iz unakrsne validacije i OOB greške (npr. 0,209 prema OOB 0,207 kod Random foresta), pa nijedan model nije prenaučen.
 
 ### Stvarne i predviđene cene
 
@@ -1435,34 +1443,30 @@ data.frame(marka = test$brand[najvece], model = test$model[najvece],
            predvidjena_cena = round(exp(pred_rf[najvece])))
 ```
 
-Funkcija `order(greska, decreasing = TRUE)` vraća redne brojeve automobila poređane od najveće do najmanje greške, a `[1:6]` uzima prvih šest.
-
 Najveće greške su kod skupih automobila, pre svega luksuznih marki (Audi, BMW, Mercedes-Benz) i uglavnom skoro novih, čiju cenu model potcenjuje za 0,8 do 2,5 miliona rupija. Svi ovi automobili spadaju u kategoriju modela „Ostalo“, jer su njihovi modeli retki u podacima. Luksuznih automobila ima malo (oko 2%), pa model nema dovoljno primera da nauči njihove visoke cene, a unutar luksuznih marki postoje veoma različiti modeli (npr. BMW serije 3 i BMW X7). Ovo je glavno ograničenje modela: najpouzdaniji je za najčešće, jeftinije automobile, a najmanje pouzdan za retke i skupe.
 
 # Zaključak
 
-Cilj rada bio je da na osnovu karakteristika polovnog automobila predvidimo njegovu prodajnu cenu. Koristili smo podatke sa indijskog sajta CarDekho o 8128 automobila, od kojih je posle pripreme ostalo 6718.
+Cilj rada bio je da proverimo da li se prodajna cena polovnog automobila može pouzdano predvideti na osnovu njegovih osnovnih karakteristika. Odgovor je potvrdan: najbolji model, random forest, objašnjava oko 92% varijabilnosti cene automobila koje nije video tokom učenja i u proseku greši za oko 15,5% cene. To je dovoljno tačno za okvirnu procenu vrednosti automobila, ali ne i za tačnu cenu svakog pojedinačnog automobila.
 
-**Priprema podataka.** Uklonili smo duplikate, tekstualne kolone sa mernim jedinicama (potrošnja, zapremina, snaga) pretvorili u brojeve, a obrtni moment, koji je bio zapisan u različitim jedinicama, sveli na Nm. Nelogične vrednosti (nulta potrošnja i snaga, kilometraža veća od milion) pretvorili smo u nedostajuće, automobile bez ijednog tehničkog podatka uklonili, a preostale nedostajuće vrednosti popunili medijanom po vrsti goriva.
+Rezultati pokazuju da cenu polovnog automobila najviše određuje njegova starost, a zatim snaga motora i to o kojoj marki i kom modelu se radi. Kada su ove informacije poznate, ostale karakteristike, kao što su pređeni kilometri, broj prethodnih vlasnika ili potrošnja goriva, vrlo malo doprinose predviđanju. Potrošnja goriva u linearnom modelu čak nije bila značajna.
 
-**Analiza podataka.** Cena je jako asimetrična udesno i nema normalnu raspodelu, pa smo kao ciljnu promenljivu koristili njen logaritam, a za statističke testove neparametarske testove. Najjače veze sa cenom imaju starost automobila (negativna) i snaga i obrtni moment motora (pozitivne). Svi testovi su pokazali statistički značajnu povezanost prediktora sa cenom, uz napomenu da je veza sa potrošnjom goriva, iako značajna, zanemarljivo slaba. Videli smo i da su neke veze delom posledica drugih promenljivih, na primer razlika u ceni prema broju vlasnika delom potiče od starosti.
+Iz samog postupka izdvajamo tri zaključka:
 
-**Feature engineering i selekcija.** Najkorisnije nove promenljive bile su starost, marka i model automobila izdvojeni iz naziva. Promenljiva kilometri po godini, za koju smo očekivali da će meriti istrošenost automobila, pokazala se kao slabija od promenljivih iz kojih je izvedena. Zbog multikolinearnosti smo izbacili zapreminu motora, jer je bila jako povezana sa snagom i obrtnim momentom, a najslabije povezana sa cenom.
+1. Logaritam cene bio je ključan za linearne modele, jer je jako asimetričnu cenu pretvorio u promenljivu sa približno linearnim vezama.
+2. Promenljive uvedene na osnovu grafika i domenskog znanja (kvadrati starosti i snage i sinergija starosti i tipa menjača) dale su bolji linearni model od Ridge i Lasso regresije, koje takve članove ne mogu same da pronađu. Ipak, nije svaka logična ideja uspela: kilometri po godini i sinergija kilometraže i vrste goriva nisu doneli očekivano poboljšanje.
+3. Modeli zasnovani na stablima (random forest i XGBoost) bili su tačniji od linearnih, ali se teže tumače. Zato bi izbor modela u praksi zavisio od cilja: za samo predviđanje cene random forest, a za objašnjenje od čega cena zavisi linearni model M5, čiji koeficijenti imaju jasno značenje.
 
-**Modeli.** Linearni model smo gradili postepeno i najveći doprinos su dale starost, tehničke karakteristike i marka sa modelom. Kvadrati starosti i snage i sinergija starosti i tipa menjača dodatno su poboljšali model, dok sinergija kilometraže i vrste goriva, iako logična, nije donela poboljšanje. Ridge i Lasso regresija izabrale su skoro nultu kaznu, što pokazuje da linearni model nije prenaučen. Na test skupu najbolji rezultat su dali random forest i XGBoost, sa $R^2 \approx 0,92$ i prosečnom greškom od oko 15,5% cene, dok su linearni modeli imali grešku oko 17%. Kao najbolji model izabrali smo random forest. Svi modeli su se složili da su starost, snaga i obrtni moment najvažniji za predviđanje cene.
-
-**Ograničenja.** Modeli najviše greše kod retkih i skupih automobila, pre svega skoro novih luksuznih automobila, čiju cenu potcenjuju. Takvih automobila ima malo u podacima, a mnogi pripadaju retkim modelima. Pored toga, podaci ne sadrže informacije koje bitno utiču na cenu, kao što su stanje automobila, oprema i lokacija prodaje, a podaci se odnose na indijsko tržište 2020. godine, pa zaključci ne moraju važiti za druga tržišta.
-
-**Mogući nastavak rada.** Model bi se mogao poboljšati prikupljanjem više podataka o skupim automobilima, korišćenjem detaljnijih informacija iz naziva automobila (npr. nivo opreme), dodavanjem podataka o stanju automobila i podešavanjem parametara random foresta i XGBoost modela.
+Najveće ograničenje modela su retki i skupi automobili, pre svega noviji luksuzni modeli, čiju cenu modeli potcenjuju. Pored toga, podaci ne sadrže stanje automobila, opremu i lokaciju prodaje i odnose se samo na indijsko tržište 2020. godine. Model bi se mogao poboljšati prikupljanjem više podataka o skupim automobilima, korišćenjem detaljnijih informacija iz naziva automobila (npr. nivo opreme) i podešavanjem parametara Random foresta i XGBoost modela.
 
 # Literatura
 
 1. Birla, N. i dr. *Vehicle dataset* (CarDekho). Kaggle. https://www.kaggle.com/datasets/nehalbirla/vehicle-dataset-from-cardekho
-2. James, G., Witten, D., Hastie, T., Tibshirani, R. (2021). *An Introduction to Statistical Learning with Applications in R*, 2. izdanje. Springer.
-3. Wickham, H. i dr. (2019). Welcome to the tidyverse. *Journal of Open Source Software*, 4(43), 1686.
-4. Fox, J., Weisberg, S. (2019). *An R Companion to Applied Regression*, 3. izdanje. Sage. (paket `car`)
-5. Hoerl, A. E., Kennard, R. W. (1970). Ridge Regression: Biased Estimation for Nonorthogonal Problems. *Technometrics*, 12(1), 55–67.
-6. Tibshirani, R. (1996). Regression Shrinkage and Selection via the Lasso. *Journal of the Royal Statistical Society: Series B*, 58(1), 267–288.
+2. *Uvod u nauku o podacima*, materijali sa predavanja i vežbi
+3. James, G., Witten, D., Hastie, T., Tibshirani, R. (2021). *An Introduction to Statistical Learning with Applications in R*, 2. izdanje. Springer.
+4. GeeksforGeeks, članak o linearnoj regresiji. https://www.geeksforgeeks.org/machine-learning/ml-linear-regression/
+5. Wickham, H. i dr. (2019). Welcome to the tidyverse. *Journal of Open Source Software*, 4(43), 1686.
+6. Fox, J., Weisberg, S. (2019). *An R Companion to Applied Regression*, 3. izdanje. Sage. (paket `car`)
 7. Friedman, J., Hastie, T., Tibshirani, R. (2010). Regularization Paths for Generalized Linear Models via Coordinate Descent. *Journal of Statistical Software*, 33(1), 1–22. (paket `glmnet`)
-8. Breiman, L. (2001). Random Forests. *Machine Learning*, 45(1), 5–32.
-9. Liaw, A., Wiener, M. (2002). Classification and Regression by randomForest. *R News*, 2(3), 18–22. (paket `randomForest`)
+8. Liaw, A., Wiener, M. (2002). Classification and Regression by randomForest. *R News*, 2(3), 18–22. (paket `randomForest`)
+9. Chen, T. i dr. (2026). *xgboost: Extreme Gradient Boosting*. R paket, verzija 3.2.1.1. https://CRAN.R-project.org/package=xgboost
