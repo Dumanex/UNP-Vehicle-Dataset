@@ -2,7 +2,6 @@
 .Rhistory
 .RData
 .Ruserdata
-*.docx
 !stil.docx
 *.tex
 *.log
